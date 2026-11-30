@@ -1,12 +1,22 @@
 /**
- * ตั้งค่าการเชื่อมต่อกับ Google Apps Script
- * -----------------------------------------
- * apiUrl    : Web app URL ที่ได้จาก Apps Script (Deploy > Web app) ลงท้ายด้วย /exec
- *             ถ้าเว้นว่าง ระบบจะเปิดในโหมดทดลอง (Demo) ใช้ข้อมูลจำลอง
- * publicUrl : (ไม่บังคับ) โดเมนหน้าเว็บสำหรับสร้าง QR โต๊ะ เช่น https://deealert.vercel.app/
- *             เว้นว่าง = ใช้โดเมนที่เปิดอยู่ตอนนี้
+ * ตั้งค่า Firebase
+ * ---------------------------------------------
+ * 1) Firebase Console → Project settings → General → Your apps → Web app (</>)
+ * 2) คัดลอกค่า firebaseConfig มาวางด้านล่าง
+ * 3) ถ้าเว้นว่าง ระบบจะเปิดในโหมดทดลอง (ข้อมูลเก็บในเบราว์เซอร์)
+ *
+ * หมายเหตุ: ค่าเหล่านี้ไม่ใช่ความลับ (Firebase ออกแบบให้อยู่ฝั่งหน้าเว็บ)
+ * ความปลอดภัยของข้อมูลมาจากไฟล์ firestore.rules
  */
 window.CAFE_CONFIG = {
-  apiUrl: 'https://script.google.com/macros/s/AKfycbyolLhlIhw91H93OIPJzUwTIWbNrCatayGbs9eU4xX-dgDXcbeaIp2j8c3Uowf8wH4b/exec',
+  firebase: {
+    apiKey: '',
+    authDomain: '',
+    projectId: '',
+    storageBucket: '',
+    messagingSenderId: '',
+    appId: ''
+  },
+  // (ไม่บังคับ) โดเมนจริงสำหรับสร้าง QR โต๊ะ เช่น 'https://deealert.vercel.app/'
   publicUrl: ''
 };

@@ -1,0 +1,148 @@
+/**
+ * core.js — ฟังก์ชันกลาง (ไม่ผูกกับ UI / ฐานข้อมูล) ทดสอบได้ใน Node
+ * ราคา, ตัวเลือก ร้อน/เย็น/ปั่น, PromptPay/EMVCo QR
+ */
+
+export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const r2 = n => Math.round(Number(n) * 100) / 100;
+export const money = n => (Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const pad2 = n => String(n).padStart(2, '0');
+export const dayKey = (d = new Date()) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+export const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
+
+/* ---------------- เมนู / ตัวเลือก ---------------- */
+
+/** "ร้อน:0, เย็น:+10, ปั่น:20" → [{name:'ร้อน',add:0}, ...] */
+export function parseOptions(str) {
+  return String(str || '').split(/[,|\n]/).map(x => x.trim()).filter(Boolean).map(x => {
+    const [n, a] = x.split(':');
+    return { name: n.trim(), add: Number(String(a || '0').replace('+', '').trim()) || 0 };
+  });
+}
+
+/** จัดกลุ่มตัวเลือกเป็น hot / iced / blended / other เพื่อวิเคราะห์ */
+export function tempOf(option) {
+  const s = String(option || '').toLowerCase();
+  if (!s) return 'other';
+  if (/ปั่น|frapp|blend|smooth/.test(s)) return 'blended';
+  if (/เย็น|iced|ice|cold/.test(s)) return 'iced';
+  if (/ร้อน|hot/.test(s)) return 'hot';
+  return 'other';
+}
+export const TEMP_LABEL = { hot: 'ร้อน', iced: 'เย็น', blended: 'ปั่น', other: 'ไม่ระบุ' };
+
+export function calcTotals(subtotal, discount, settings = {}) {
+  const d = Math.max(0, Math.min(subtotal, Number(discount) || 0));
+  const service = r2((subtotal - d) * (Number(settings.servicePercent) || 0) / 100);
+  return { subtotal: r2(subtotal), discount: r2(d), service, total: r2(subtotal - d + service) };
+}
+
+/**
+ * คำนวณรายการจากเมนูปัจจุบัน (ราคาจริงจากฐานข้อมูล ไม่ใช้ราคาที่ส่งมา)
+ * items: [{itemId, option, sweet, note, qty}]  menuMap: {id: menuItem}
+ */
+export function priceLines(items, menuMap, { requireAvailable = true } = {}) {
+  if (!Array.isArray(items) || !items.length) throw new Error('ยังไม่มีรายการสินค้า');
+  if (items.length > 50) throw new Error('รายการมากเกินไป');
+  return items.map(it => {
+    const m = menuMap[it.itemId];
+    if (!m) throw new Error('ไม่พบเมนู (อาจถูกลบไปแล้ว) กรุณารีเฟรช');
+    if (requireAvailable && m.available === false) throw new Error('"' + m.name + '" หมดชั่วคราว');
+    const qty = Math.max(1, Math.min(99, Math.floor(Number(it.qty) || 1)));
+    let add = 0, option = '';
+    if (it.option) {
+      const o = parseOptions(m.options).find(x => x.name === it.option);
+      if (!o) throw new Error('ตัวเลือกของ "' + m.name + '" ไม่ถูกต้อง');
+      add = o.add; option = o.name;
+    }
+    const unitPrice = r2(Number(m.price) + add);
+    return {
+      itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option),
+      sweet: String(it.sweet || '').slice(0, 30), note: String(it.note || '').slice(0, 100),
+      qty, unitPrice, lineTotal: r2(unitPrice * qty)
+    };
+  });
+}
+
+export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + ' x' + l.qty).join(', ');
+
+/** คีย์ลูกค้า: เบอร์โทร (ตัวเลขล้วน) หรือชื่อ (ตัวเล็ก) */
+export function customerKey(s) {
+  const raw = String(s || '').trim();
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length >= 9) return 'tel:' + digits.replace(/^66/, '0');
+  return 'name:' + raw.toLowerCase().replace(/\s+/g, ' ');
+}
+
+/* ---------------- EMVCo / PromptPay ---------------- */
+
+export function crc16(str) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+    crc &= 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+const tlv = (id, v) => id + String(v.length).padStart(2, '0') + v;
+
+/** QR PromptPay จากเบอร์มือถือ / เลขบัตร ปชช. / e-Wallet */
+export function promptPayPayload(target, amount) {
+  let id = String(target || '').replace(/\D/g, '');
+  if (!id) return '';
+  let tag;
+  if (id.length >= 15) tag = '03';
+  else if (id.length >= 13) tag = '02';
+  else { tag = '01'; id = ('0000000000000' + id.replace(/^0/, '66')).slice(-13); }
+  const merchant = tlv('00', 'A000000677010111') + tlv(tag, id);
+  // เรียง tag จากน้อยไปมากตามมาตรฐาน EMVCo
+  let p = tlv('00', '01') + tlv('01', amount > 0 ? '12' : '11') + tlv('29', merchant) + tlv('53', '764');
+  if (amount > 0) p += tlv('54', Number(amount).toFixed(2));
+  p += tlv('58', 'TH') + '6304';
+  return p + crc16(p);
+}
+
+/** แยก TLV ระดับบนสุดของ EMV payload → [{id, value}] หรือ null ถ้าผิดรูปแบบ */
+export function parseTLV(s) {
+  const out = []; let i = 0;
+  s = String(s || '');
+  while (i < s.length) {
+    if (i + 4 > s.length) return null;
+    const id = s.slice(i, i + 2), len = parseInt(s.slice(i + 2, i + 4), 10);
+    if (!/^\d{2}$/.test(id) || isNaN(len) || i + 4 + len > s.length) return null;
+    out.push({ id, value: s.slice(i + 4, i + 4 + len) });
+    i += 4 + len;
+  }
+  return out;
+}
+
+/** ตรวจว่าเป็น QR ชำระเงินมาตรฐาน EMVCo (Thai QR / PromptPay) และ CRC ถูกต้อง */
+export function emvInfo(payload) {
+  const s = String(payload || '').trim();
+  if (!s.startsWith('000201')) return { valid: false, reason: 'ไม่ใช่ QR ชำระเงินมาตรฐาน (EMVCo)' };
+  const t = parseTLV(s);
+  if (!t) return { valid: false, reason: 'รูปแบบ QR ไม่ถูกต้อง' };
+  const crcTag = t[t.length - 1];
+  if (!crcTag || crcTag.id !== '63') return { valid: false, reason: 'ไม่พบ CRC' };
+  if (crc16(s.slice(0, -4)) !== crcTag.value.toUpperCase()) return { valid: false, reason: 'CRC ไม่ตรง (สแกนไม่ครบ)' };
+  const get = id => (t.find(x => x.id === id) || {}).value || '';
+  const kind = get('29') ? 'PromptPay' : get('30') ? 'Bill Payment (QR ร้านค้า)' : 'Thai QR';
+  return { valid: true, kind, name: get('59'), amount: get('54'), currency: get('53') };
+}
+
+/** ใส่ยอดเงินลงใน QR ร้านค้าเดิม (เปลี่ยนเป็น dynamic QR) */
+export function emvWithAmount(payload, amount) {
+  const info = emvInfo(payload);
+  if (!info.valid) return '';
+  let t = parseTLV(payload).filter(x => x.id !== '63' && x.id !== '54');
+  t = t.map(x => x.id === '01' ? { id: '01', value: amount > 0 ? '12' : '11' } : x);
+  if (amount > 0) {
+    const amt = { id: '54', value: Number(amount).toFixed(2) };
+    const at = t.findIndex(x => Number(x.id) > 54);
+    at < 0 ? t.push(amt) : t.splice(at, 0, amt);
+  }
+  const body = t.map(x => tlv(x.id, x.value)).join('') + '6304';
+  return body + crc16(body);
+}

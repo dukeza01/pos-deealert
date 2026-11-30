@@ -1,0 +1,226 @@
+/**
+ * store.js — ชั้นข้อมูล
+ *  - Firebase (Firestore + Auth) เมื่อใส่ค่าใน config.js
+ *  - Demo (localStorage) เมื่อยังไม่ตั้งค่า เพื่อทดลองใช้งาน
+ * ทั้งสองแบบมี interface เดียวกัน
+ */
+import { dayKey, pad2, r2, tempOf, customerKey, itemsText, parseOptions } from './core.js';
+
+const FB_VER = '13.3.0';
+const FB = p => `https://www.gstatic.com/firebasejs/${FB_VER}/${p}.js`;
+
+export const DEFAULT_SETTINGS = {
+  shopName: 'Dee Alert ดีอะเลิร์ท', address: '', phone: '', taxId: '',
+  promptpayId: '', promptpayName: '', vatPercent: '0', servicePercent: '0',
+  receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
+  sweetLevels: 'หวานปกติ,หวานน้อย,หวาน 50%,ไม่หวาน,หวานมาก',
+  logoUrl: '', receiptLogo: 'on',
+  payQrMode: 'promptpay',   // promptpay | image-amount | image
+  payQrImage: '', payQrPayload: '', payQrLabel: ''
+};
+
+export const SAMPLE_MENU = [
+  ['อเมริกาโน่', 'กาแฟ', 45, 'ร้อน:0, เย็น:10, ปั่น:20'], ['ลาเต้', 'กาแฟ', 55, 'ร้อน:0, เย็น:10, ปั่น:20'],
+  ['คาปูชิโน่', 'กาแฟ', 55, 'ร้อน:0, เย็น:10, ปั่น:20'], ['มอคค่า', 'กาแฟ', 60, 'ร้อน:0, เย็น:10, ปั่น:20'],
+  ['เอสเปรสโซ่', 'กาแฟ', 45, 'ร้อน:0, เย็น:10'], ['ชาไทย', 'ชา', 45, 'เย็น:0, ปั่น:10'],
+  ['ชาเขียวมัทฉะ', 'ชา', 60, 'ร้อน:0, เย็น:5, ปั่น:15'], ['โกโก้', 'นม & โกโก้', 50, 'ร้อน:0, เย็น:5, ปั่น:15'],
+  ['นมสดคาราเมล', 'นม & โกโก้', 50, 'เย็น:0, ปั่น:10'], ['อิตาเลียนโซดา', 'โซดา', 45, ''],
+  ['ครัวซองต์', 'เบเกอรี่', 65, ''], ['บราวนี่', 'เบเกอรี่', 55, '']
+];
+
+const fmtTs = ms => { if (!ms) return ''; const d = new Date(ms); return dayKey(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); };
+function normalizeOrder(id, o) {
+  const createdAtMs = o.createdAtMs || (o.createdAt && o.createdAt.toMillis ? o.createdAt.toMillis() : Date.now());
+  const paidAtMs = o.paidAtMs || (o.paidAt && o.paidAt.toMillis ? o.paidAt.toMillis() : 0);
+  return { ...o, id, orderId: id, createdAtMs, paidAtMs, createdAt: fmtTs(createdAtMs), paidAt: fmtTs(paidAtMs), items: o.items || [] };
+}
+const sortDesc = arr => arr.sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+export async function createStore(config) {
+  const fb = config && config.firebase;
+  if (fb && fb.apiKey && fb.projectId) return createFirebaseStore(fb);
+  return createDemoStore();
+}
+
+/* =========================================================
+ *  FIREBASE
+ * ========================================================= */
+async function createFirebaseStore(cfg) {
+  const [{ initializeApp }, fs, au] = await Promise.all([import(FB('firebase-app')), import(FB('firebase-firestore')), import(FB('firebase-auth'))]);
+  const app = initializeApp(cfg);
+  let db;
+  try {
+    db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
+  } catch (e) { db = fs.getFirestore(app); }
+  const auth = au.getAuth(app);
+  const { doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, query, where, getDocs, getDoc } = fs;
+  const snapData = s => s.data({ serverTimestamps: 'estimate' });
+
+  return {
+    mode: 'firebase',
+    onSettings(cb) {
+      return onSnapshot(doc(db, 'settings', 'shop'), s => cb({ ...DEFAULT_SETTINGS, ...(s.exists() ? s.data() : {}) }), e => console.error(e));
+    },
+    onMenu(cb) {
+      return onSnapshot(collection(db, 'menu'), qs => cb(qs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.sort || 0) - (b.sort || 0))), e => console.error(e));
+    },
+    onAuth(cb) {
+      return au.onAuthStateChanged(auth, async u => {
+        if (!u) return cb(null);
+        let isStaff = false;
+        try { isStaff = (await getDoc(doc(db, 'staff', u.uid))).exists(); } catch (e) {}
+        cb({ uid: u.uid, email: u.email, isStaff });
+      });
+    },
+    signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw).catch(e => { throw new Error(authErr(e)); }),
+    signOut: () => au.signOut(auth),
+    saveSettings: patch => setDoc(doc(db, 'settings', 'shop'), patch, { merge: true }),
+    async saveMenuItem(item) {
+      const ref = item.id ? doc(db, 'menu', item.id) : doc(collection(db, 'menu'));
+      const data = { ...item }; delete data.id; delete data.optionList;
+      await setDoc(ref, data);
+      return ref.id;
+    },
+    deleteMenuItem: id => deleteDoc(doc(db, 'menu', id)),
+    async createOrder(order) {
+      const ref = doc(collection(db, 'orders'));
+      const cref = doc(db, 'counters', order.dayKey);
+      const queue = await runTransaction(db, async tx => {
+        const c = await tx.get(cref);
+        const n = (c.exists() ? Number(c.data().n) || 0 : 0) + 1;
+        tx.set(cref, { n });
+        const data = { ...order, queue: n, createdAt: serverTimestamp() };
+        if (order.status !== 'pending') data.paidAt = serverTimestamp();
+        tx.set(ref, data);
+        return n;
+      });
+      return normalizeOrder(ref.id, { ...order, queue, createdAtMs: Date.now(), paidAtMs: order.status !== 'pending' ? Date.now() : 0 });
+    },
+    async updateOrder(id, patch) {
+      const p = { ...patch };
+      if (p.status === 'paid') p.paidAt = serverTimestamp();
+      await updateDoc(doc(db, 'orders', id), p);
+    },
+    onOrdersLive(day, cb) {
+      const A = new Map(), B = new Map();
+      const emit = () => { const m = new Map([...A, ...B]); cb(sortDesc([...m.values()])); };
+      const u1 = onSnapshot(query(collection(db, 'orders'), where('dayKey', '==', day)), qs => { A.clear(); qs.forEach(d => A.set(d.id, normalizeOrder(d.id, snapData(d)))); emit(); }, e => console.error(e));
+      const u2 = onSnapshot(query(collection(db, 'orders'), where('status', '==', 'pending')), qs => { B.clear(); qs.forEach(d => B.set(d.id, normalizeOrder(d.id, snapData(d)))); emit(); }, e => console.error(e));
+      return () => { u1(); u2(); };
+    },
+    onOrder(id, cb) {
+      return onSnapshot(doc(db, 'orders', id), s => cb(s.exists() ? normalizeOrder(s.id, snapData(s)) : null), () => cb(null));
+    },
+    async getOrdersRange(from, to) {
+      const qs = await getDocs(query(collection(db, 'orders'), where('dayKey', '>=', from), where('dayKey', '<=', to)));
+      return sortDesc(qs.docs.map(d => normalizeOrder(d.id, snapData(d))));
+    }
+  };
+}
+function authErr(e) {
+  const c = (e && e.code) || '';
+  if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+  if (/too-many-requests/.test(c)) return 'ลองผิดหลายครั้งเกินไป กรุณารอสักครู่';
+  if (/network/.test(c)) return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้';
+  return (e && e.message) || 'เข้าสู่ระบบไม่สำเร็จ';
+}
+
+/* =========================================================
+ *  DEMO (localStorage) — realtime ข้ามแท็บผ่าน storage event
+ * ========================================================= */
+function createDemoStore() {
+  const KEY = 'deealert_demo_v2';
+  const fresh = () => ({
+    settings: { ...DEFAULT_SETTINGS, promptpayId: '0812345678', promptpayName: 'ร้าน ดีอะเลิร์ท', address: '123 ถ.สุขุมวิท กรุงเทพฯ', phone: '02-123-4567' },
+    menu: SAMPLE_MENU.map((r, i) => ({ id: 'M' + (i + 1), name: r[0], category: r[1], price: r[2], options: r[3], image: '', available: true, sort: i + 1 })),
+    orders: {}, counters: {}, user: null
+  });
+  let db;
+  const load = () => { try { db = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { db = fresh(); } };
+  load();
+  const subs = new Set();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('demo storage full', e); } subs.forEach(f => f()); };
+  window.addEventListener('storage', e => { if (e.key === KEY) { load(); subs.forEach(f => f()); } });
+  const watch = (fn) => { subs.add(fn); fn(); return () => subs.delete(fn); };
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const later = v => new Promise(r => setTimeout(() => r(v), 80));
+
+  const store = {
+    mode: 'demo',
+    onSettings: cb => watch(() => cb({ ...DEFAULT_SETTINGS, ...clone(db.settings) })),
+    onMenu: cb => watch(() => cb(clone(db.menu).sort((a, b) => (a.sort || 0) - (b.sort || 0)))),
+    onAuth: cb => watch(() => cb(db.user ? { ...db.user, isStaff: true } : null)),
+    async signIn(email, pw) { if (!email || !pw) throw new Error('กรอกอีเมลและรหัสผ่าน'); db.user = { uid: 'demo', email }; save(); },
+    async signOut() { db.user = null; save(); },
+    async saveSettings(p) { Object.assign(db.settings, p); save(); },
+    async saveMenuItem(item) {
+      const it = { ...item, id: item.id || ('M' + Date.now()) }; delete it.optionList;
+      const i = db.menu.findIndex(m => m.id === it.id);
+      i >= 0 ? db.menu[i] = it : db.menu.push(it); save(); return it.id;
+    },
+    async deleteMenuItem(id) { db.menu = db.menu.filter(m => m.id !== id); save(); },
+    async createOrder(order) {
+      const n = (db.counters[order.dayKey] || 0) + 1; db.counters[order.dayKey] = n;
+      const id = 'O' + Date.now() + Math.random().toString(36).slice(2, 6);
+      const now = order.createdAtMs || Date.now();
+      db.orders[id] = { ...order, queue: n, createdAtMs: now, paidAtMs: order.status !== 'pending' ? now : 0 };
+      save(); return later(normalizeOrder(id, db.orders[id]));
+    },
+    async updateOrder(id, patch) { const p = { ...patch }; if (p.status === 'paid') p.paidAtMs = Date.now(); Object.assign(db.orders[id], p); save(); },
+    onOrdersLive: (day, cb) => watch(() => cb(sortDesc(Object.entries(db.orders).filter(([, o]) => o.dayKey === day || o.status === 'pending').map(([id, o]) => normalizeOrder(id, clone(o)))))),
+    onOrder: (id, cb) => watch(() => cb(db.orders[id] ? normalizeOrder(id, clone(db.orders[id])) : null)),
+    async getOrdersRange(from, to) { return later(sortDesc(Object.entries(db.orders).filter(([, o]) => o.dayKey >= from && o.dayKey <= to).map(([id, o]) => normalizeOrder(id, clone(o))))); },
+    /** สร้างข้อมูลขายย้อนหลังสำหรับทดลองหน้า วิเคราะห์ */
+    seedDemo(days = 30) { seed(db, days); save(); },
+    resetDemo() { const u = db.user; db = fresh(); db.user = u; save(); }
+  };
+  return store;
+}
+
+/* ---------- ข้อมูลตัวอย่างสมจริง (peak เช้า/บ่าย, บ่ายนิยมเย็น/ปั่น, ลูกค้าประจำ) ---------- */
+function seed(db, days) {
+  let s = 42; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const pick = (arr, w) => { let t = w.reduce((a, b) => a + b, 0) * rnd(); for (let i = 0; i < arr.length; i++) { if ((t -= w[i]) <= 0) return arr[i]; } return arr[arr.length - 1]; };
+  const hourW = { 7: 6, 8: 14, 9: 12, 10: 7, 11: 6, 12: 9, 13: 11, 14: 10, 15: 9, 16: 6, 17: 4, 18: 2 };
+  const regulars = Array.from({ length: 14 }, (_, i) => ({ phone: '08' + String(10000000 + i * 7919).slice(0, 8), name: ['ต้น', 'แนน', 'บอส', 'มิว', 'ฟ้า', 'เจ', 'ปอ', 'ออม', 'กาย', 'พลอย', 'โอ๊ต', 'แพร', 'นัท', 'ไอซ์'][i], likesHot: i % 4 === 0, w: 14 - i }));
+  const menu = db.menu.filter(m => m.available !== false);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let d = days; d >= 1; d--) {
+    const date = new Date(today); date.setDate(today.getDate() - d);
+    const dow = date.getDay();
+    const n = Math.round((dow === 0 || dow === 6 ? 46 : 32) * (0.85 + rnd() * 0.3));
+    const key = dayKey(date);
+    for (let k = 0; k < n; k++) {
+      const h = Number(pick(Object.keys(hourW), Object.values(hourW)));
+      const t = new Date(date); t.setHours(h, Math.floor(rnd() * 60), Math.floor(rnd() * 60));
+      const reg = rnd() < 0.35 ? pick(regulars, regulars.map(r => r.w)) : null;
+      const nItems = 1 + (rnd() < 0.3 ? 1 : 0) + (rnd() < 0.1 ? 2 : 0);
+      const items = [];
+      for (let j = 0; j < nItems; j++) {
+        const m = pick(menu, menu.map(x => /เบเกอรี่/.test(x.category) ? 1.2 : /ลาเต้|อเมริกาโน่|ชาไทย/.test(x.name) ? 4 : 2));
+        const opts = parseOptions(m.options).map(o => o.name);
+        let opt = '';
+        if (opts.length) {
+          const hotP = reg ? (reg.likesHot ? 0.7 : 0.15) : (h < 10 ? 0.45 : h < 12 ? 0.25 : 0.12);
+          const blendP = h >= 12 && h <= 16 ? 0.25 : 0.08;
+          const r = rnd();
+          const want = r < hotP ? 'ร้อน' : r < hotP + blendP ? 'ปั่น' : 'เย็น';
+          opt = opts.includes(want) ? want : opts.includes('เย็น') ? 'เย็น' : opts[0];
+        }
+        const add = (parseOptions(m.options).find(o => o.name === opt) || {}).add || 0;
+        const qty = rnd() < 0.12 ? 2 : 1;
+        items.push({ itemId: m.id, name: m.name, category: m.category, option: opt, temp: tempOf(opt), sweet: '', note: '', qty, unitPrice: m.price + add, lineTotal: (m.price + add) * qty });
+      }
+      const sub = items.reduce((a, x) => a + x.lineTotal, 0);
+      const disc = rnd() < 0.05 ? 10 : 0;
+      const method = pick(['promptpay', 'cash', 'card'], [6, 3, 1]);
+      const q = (db.counters[key] || 0) + 1; db.counters[key] = q;
+      db.orders['S' + key.replace(/-/g, '') + q] = {
+        dayKey: key, queue: q, createdAtMs: t.getTime(), paidAtMs: t.getTime() + 60000, source: rnd() < 0.3 ? 'customer' : 'pos',
+        table: '', customer: reg ? reg.name + ' ' + reg.phone : '', customerKey: reg ? customerKey(reg.phone) : '',
+        items, itemsText: itemsText(items), subtotal: sub, discount: disc, service: 0, total: r2(sub - disc),
+        paymentMethod: method, received: r2(sub - disc), change: 0, status: 'served', note: ''
+      };
+    }
+  }
+}

@@ -11,23 +11,32 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link rel="modulepreload" href="js/core.js">
+<link rel="modulepreload" href="js/store.js">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<!-- สร้าง QR -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';document.head.appendChild(s)"></script>
+<!-- อ่าน QR จากรูป (ใช้ตอนอัปโหลดรูป QR รับเงิน) -->
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 </head>
 <body>
+<div id="boot" class="boot"><div class="spinner"></div></div>
+
 <!-- ================= STAFF APP ================= -->
 <div id="app" class="hidden">
   <header class="top">
-    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="shop-name">Cafe POS</span></div>
+    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="shop-name">Dee Alert</span></div>
     <nav class="tabs" id="tabs">
       <button data-tab="pos" class="active"><i data-ic="cart"></i><span class="lbl">ขาย</span></button>
       <button data-tab="orders"><i data-ic="receipt"></i><span class="lbl">ออเดอร์</span> <span class="badge hidden" id="pending-badge">0</span></button>
       <button data-tab="menu"><i data-ic="list"></i><span class="lbl">เมนู</span></button>
-      <button data-tab="report"><i data-ic="chart"></i><span class="lbl">รายงาน</span></button>
+      <button data-tab="report"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
       <button data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
     </nav>
-    <button class="btn-ghost" onclick="logout()" title="ออกจากระบบ"><i data-ic="logout"></i></button>
+    <span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
+    <button class="btn-ghost btn-icon" onclick="logout()" title="ออกจากระบบ"><i data-ic="logout"></i></button>
   </header>
   <main>
     <!-- POS -->
@@ -40,8 +49,11 @@
       <aside class="pos-cart">
         <div class="cart-head">
           <strong class="grow">รายการสั่ง</strong>
-          <input id="pos-table" placeholder="โต๊ะ / ชื่อ" style="width:120px;padding:7px 10px;font-size:14px">
           <button class="btn-ghost btn-icon" onclick="clearCart()" title="ล้างรายการ"><i data-ic="trash"></i></button>
+        </div>
+        <div class="cart-meta">
+          <input id="pos-table" placeholder="โต๊ะ / ชื่อเรียก">
+          <input id="pos-customer" placeholder="เบอร์ลูกค้า (สะสมสถิติ)" inputmode="tel">
         </div>
         <div class="cart-list" id="pos-cart"></div>
         <div class="cart-foot">
@@ -58,9 +70,8 @@
 
     <!-- ORDERS -->
     <section class="page hidden" id="page-orders">
-      <div class="page-title"><h2>ออเดอร์</h2><span class="grow"></span>
-        <input type="date" id="ord-date" style="width:auto" onchange="loadOrders()">
-        <button class="btn-ghost btn-icon" onclick="loadOrders()" title="รีเฟรช"><i data-ic="refresh"></i></button>
+      <div class="page-title"><h2>ออเดอร์</h2><span class="muted small">อัปเดตอัตโนมัติแบบเรียลไทม์</span><span class="grow"></span>
+        <input type="date" id="ord-date" style="width:auto">
       </div>
       <div class="toolbar" id="ord-filters"></div>
       <div class="orders" id="ord-list"></div>
@@ -79,14 +90,22 @@
       </div>
     </section>
 
-    <!-- REPORT -->
+    <!-- ANALYTICS -->
     <section class="page hidden" id="page-report">
-      <div class="page-title"><h2 class="grow">รายงานยอดขาย</h2>
-        <span class="chip" onclick="setRange(0)">วันนี้</span>
-        <span class="chip" onclick="setRange(6)">7 วัน</span>
-        <span class="chip" onclick="setRange(29)">30 วัน</span>
+      <div class="page-title"><h2 class="grow">วิเคราะห์ยอดขาย</h2>
+        <span class="chip" data-range="0">วันนี้</span>
+        <span class="chip active" data-range="6">7 วัน</span>
+        <span class="chip" data-range="29">30 วัน</span>
+        <span class="chip" data-range="89">90 วัน</span>
         <input type="date" id="rep-from" style="width:auto"><span class="muted">–</span><input type="date" id="rep-to" style="width:auto">
-        <button class="btn-primary" onclick="loadReport()">ดูรายงาน</button>
+        <button class="btn-primary" onclick="loadReport()">ดู</button>
+        <div class="menu-wrap">
+          <button class="btn-ghost btn-icon" onclick="toggleExport(event)" title="ส่งออก"><i data-ic="download"></i></button>
+          <div class="dropdown hidden" id="export-menu">
+            <button onclick="exportCSV('items')">รายการสินค้า (.csv)</button>
+            <button onclick="exportCSV('orders')">บิล (.csv)</button>
+          </div>
+        </div>
       </div>
       <div id="rep-body"></div>
     </section>
@@ -100,8 +119,13 @@
         <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn-primary" onclick="saveSettingsForm()">บันทึกการตั้งค่า</button></div>
       </div>
       <div class="panel">
+        <h3>QR รับเงิน</h3>
+        <p class="muted small" style="margin:0 0 6px">เลือกวิธีแสดง QR ตอนรับชำระ: สร้างจากเบอร์ PromptPay หรือใช้รูป QR ของร้าน (เช่น QR แม่มณี / K SHOP / QR ร้านค้าของธนาคาร)</p>
+        <div id="payqr-panel"></div>
+      </div>
+      <div class="panel">
         <h3>QR สั่งเครื่องดื่มประจำโต๊ะ</h3>
-        <p class="muted small" style="margin:0">ลูกค้าสแกนแล้วสั่งเองได้ ออเดอร์จะเข้าแท็บ "ออเดอร์" ในสถานะ <span class="tag pending">ค้างชำระ</span></p>
+        <p class="muted small" style="margin:0">ลูกค้าสแกนแล้วสั่งเองได้ ออเดอร์จะเด้งเข้าแท็บ "ออเดอร์" ทันที</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end">
           <div><label>จำนวนโต๊ะ</label><input type="number" id="tbl-count" value="10" min="1" max="60" style="width:110px"></div>
           <div class="grow"><label>ลิงก์หน้าสั่งของลูกค้า</label><input id="cust-url" readonly onclick="this.select()"></div>
@@ -110,8 +134,14 @@
       </div>
       <div class="panel">
         <h3>อุปกรณ์นี้</h3>
-        <label class="switch"><input type="checkbox" id="auto-print" onchange="saveLocal('autoPrint',this.checked)"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
-        <label class="switch"><input type="checkbox" id="sound-on" onchange="saveLocal('sound',this.checked)"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
+        <label class="switch"><input type="checkbox" id="auto-print"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
+        <label class="switch"><input type="checkbox" id="sound-on"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
+        <div class="muted small" id="acct-info" style="margin-top:8px"></div>
+      </div>
+      <div class="panel hidden" id="demo-panel">
+        <h3>โหมดทดลอง</h3>
+        <p class="muted small" style="margin:0 0 10px">ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ใส่ค่า Firebase ใน config.js เพื่อใช้งานจริง</p>
+        <div class="row"><button onclick="seedDemo()"><i data-ic="chart"></i>สร้างยอดขายตัวอย่าง 30 วัน</button><button class="btn-bad" onclick="resetDemo()">ล้างข้อมูลทดลอง</button></div>
       </div>
     </section>
   </main>
@@ -119,19 +149,28 @@
 
 <!-- ================= LOGIN ================= -->
 <div id="login" class="hidden">
-  <div class="login-box">
+  <form class="login-box" id="login-form" autocomplete="on">
     <img class="logo-img" data-logo alt="">
-    <h2 id="login-shop">Cafe POS</h2>
-    <div class="muted small">ใส่ PIN พนักงาน</div>
-    <div class="pin-dots" id="pin-dots"></div>
-    <div class="pinpad" id="pinpad"></div>
+    <h2 id="login-shop">Dee Alert</h2>
+    <div class="muted small" style="margin-bottom:18px">เข้าสู่ระบบพนักงาน</div>
+    <input id="login-email" type="email" placeholder="อีเมล" autocomplete="username" required>
+    <input id="login-pass" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required style="margin-top:10px">
+    <button class="btn-primary btn-lg" style="width:100%;margin-top:14px" id="login-btn">เข้าสู่ระบบ</button>
+    <div class="muted small" id="login-hint" style="margin-top:14px"></div>
+  </form>
+  <div class="login-box hidden" id="no-access">
+    <img class="logo-img" data-logo alt="">
+    <h2>ยังไม่มีสิทธิ์พนักงาน</h2>
+    <p class="muted small">ให้เจ้าของร้านเพิ่มเอกสารใน Firestore<br>คอลเลกชัน <b>staff</b> · Document ID:</p>
+    <div class="uid-box" id="no-access-uid" onclick="navigator.clipboard && navigator.clipboard.writeText(this.textContent)" title="คลิกเพื่อคัดลอก"></div>
+    <button style="margin-top:16px" onclick="logout()">ออกจากระบบ</button>
   </div>
 </div>
 
 <!-- ================= CUSTOMER APP ================= -->
 <div id="cust" class="hidden">
   <header class="top">
-    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="c-shop">Cafe</span></div>
+    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="c-shop">Dee Alert</span></div>
     <div class="cust-table" id="c-table"></div>
   </header>
   <div class="cust-wrap" id="c-main">
@@ -144,9 +183,10 @@
 </div>
 
 <div id="modal-root"></div>
+<div id="tip" class="tip hidden"></div>
 <div id="print-area"></div>
 
 <script src="config.js"></script>
-<script src="js/app.js"></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
