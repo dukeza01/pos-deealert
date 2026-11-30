@@ -10,18 +10,12 @@
  */
 window.CAFE_CONFIG = {
   firebase: {
-    apiKey: "AIzaSyAYy8ckUv1QCiLERSDYcmHVZCmkfQ0gCTQ",
-    authDomain: "cafe-pos-95727.firebaseapp.com",
-    projectId: "cafe-pos-95727",
-    storageBucket: "cafe-pos-95727.firebasestorage.app",
-    messagingSenderId: "475353616235",
-    measurementId: "G-MRVT3XEWRZ",
-    appId: "1:475353616235:web:6a1790d9ea359b874d462e",
-};
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+    apiKey: 'AIzaSyAYy8ckUv1QCiLERSDYcmHVZCmkfQ0gCTQ',
+    authDomain: 'cafe-pos-95727.firebaseapp.com',
+    projectId: 'cafe-pos-95727',
+    storageBucket: 'cafe-pos-95727.firebasestorage.app',
+    messagingSenderId: '475353616235',
+    appId: '1:475353616235:web:6a1790d9ea359b874d462e'
   },
   // (ไม่บังคับ) โดเมนจริงสำหรับสร้าง QR โต๊ะ เช่น 'https://deealert.vercel.app/'
   publicUrl: ''
