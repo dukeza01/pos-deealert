@@ -75,7 +75,9 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
-  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  del: '<path d="M20 6H9l-6 6 6 6h11z"/><path d="M12 10l4 4M16 10l-4 4"/>'
 };
 const ic = (n, cls) => '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
 function hydrateIcons(root) { (root || document).querySelectorAll('i[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); }); }
@@ -276,34 +278,90 @@ function applyPay(o, pay) {
 }
 
 /* =========================================================
- *  STAFF: AUTH
+ *  STAFF: AUTH (passcode 6 หลัก / อีเมล) + บทบาท เจ้าของ / ลูกน้อง
  * ========================================================= */
+const isOwner = () => S.user && S.user.role === 'owner';
+let pinBuf = '', pinBusy = false, emailMode = false;
 function showLogin(noAccessUid) {
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
-  $('#login-form').classList.toggle('hidden', !!noAccessUid);
+  const usePin = !noAccessUid && !emailMode && store.hasPasscode();
+  $('#pin-box').classList.toggle('hidden', !usePin);
+  $('#login-form').classList.toggle('hidden', !!noAccessUid || usePin);
   $('#no-access').classList.toggle('hidden', !noAccessUid);
   if (noAccessUid) $('#no-access-uid').textContent = noAccessUid;
-  $('#login-hint').textContent = store.mode === 'demo' ? 'โหมดทดลอง: ใส่อีเมลและรหัสผ่านอะไรก็ได้' : '';
+  $('#login-hint').textContent = store.mode === 'demo' ? 'โหมดทดลอง: เจ้าของ 123456 · ลูกน้อง 253425' : '';
+  pinBuf = ''; drawPin('ใส่ passcode 6 หลัก');
+}
+function showEmailLogin(on) { emailMode = on; showLogin(); }
+function drawPin(msg, err) {
+  $('#pin-dots').innerHTML = Array.from({ length: 6 }, (_, i) => '<span class="' + (i < pinBuf.length ? 'on' : '') + '"></span>').join('');
+  $('#pin-dots').classList.toggle('shake', !!err);
+  if (msg) { $('#pin-msg').textContent = msg; $('#pin-msg').style.color = err ? 'var(--bad)' : ''; }
+}
+$('#pinpad').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map(k => '<button type="button" data-k="' + k + '">' + (k === '⌫' ? ic('del') : k === 'C' ? '<span class="small">ล้าง</span>' : k) + '</button>').join('');
+$('#pinpad').querySelectorAll('button').forEach(b => b.onclick = () => pinKey(b.dataset.k));
+document.addEventListener('keydown', e => {
+  if ($('#login').classList.contains('hidden') || $('#pin-box').classList.contains('hidden')) return;
+  if (/^\d$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') pinKey('⌫'); else if (e.key === 'Escape') pinKey('C');
+});
+async function pinKey(k) {
+  if (pinBusy) return;
+  if (k === 'C') pinBuf = ''; else if (k === '⌫') pinBuf = pinBuf.slice(0, -1); else if (pinBuf.length < 6) pinBuf += k;
+  drawPin(pinBuf.length ? ' ' : 'ใส่ passcode 6 หลัก');
+  if (pinBuf.length < 6) return;
+  pinBusy = true; drawPin('กำลังตรวจสอบ...');
+  try { await store.signInPasscode(pinBuf); pinBuf = ''; }
+  catch (e) { pinBuf = ''; drawPin(e.message || 'passcode ไม่ถูกต้อง', true); setTimeout(() => $('#pin-dots').classList.remove('shake'), 500); }
+  finally { pinBusy = false; }
 }
 $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('#login-btn'); btn.disabled = true;
-  try { await run(() => store.signIn($('#login-email').value.trim(), $('#login-pass').value)); $('#login-pass').value = ''; }
+  try { await run(() => store.signIn($('#login-email').value.trim(), $('#login-pass').value)); $('#login-pass').value = ''; emailMode = false; }
   catch (err) {} finally { btn.disabled = false; }
 });
-async function logout() { if (unsubOrders) { unsubOrders(); unsubOrders = null; } await store.signOut(); }
+async function logout() { closeAllModals(); if (unsubOrders) { unsubOrders(); unsubOrders = null; } await store.signOut(); }
 let lastAuthKey = null;
 function onAuthChange(u) {
-  const key = u ? u.uid + ':' + u.isStaff : '';
+  const key = u ? u.uid + ':' + u.isStaff + ':' + u.role : '';
   if (key === lastAuthKey) return;          // demo store แจ้งซ้ำทุกครั้งที่ข้อมูลเปลี่ยน
   lastAuthKey = key;
   S.user = u;
+  if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+  document.body.classList.toggle('role-owner', !!u && u.role === 'owner');
+  document.body.classList.toggle('role-staff', !!u && u.role !== 'owner');
   if (!u) return showLogin();
   if (!u.isStaff) return showLogin(u.uid);
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  $('#acct-info').textContent = 'บัญชี: ' + (u.email || u.uid) + (store.mode === 'demo' ? ' (โหมดทดลอง)' : '');
-  if (!unsubOrders) subscribeOrders();
-  showTab(S.tab);
+  $('#role-badge').textContent = isOwner() ? 'เจ้าของ' : 'ลูกน้อง';
+  $('#role-badge').className = 'role-badge ' + (isOwner() ? 'owner' : 'staff');
+  $('#acct-info').textContent = 'บัญชี: ' + (isOwner() ? 'เจ้าของร้าน' : 'ลูกน้อง') + ' · ' + (u.email || u.uid) + (store.mode === 'demo' ? ' (โหมดทดลอง)' : '');
+  if (!isOwner()) $('#ord-date').value = dayKey();
+  S.report = null; S.reportOrders = [];
+  subscribeOrders();
+  showTab(isOwner() || S.tab !== 'report' ? S.tab : 'pos');
+  armAutoLock();
+}
+
+/* ---- ล็อกหน้าจออัตโนมัติ (เฉพาะเจ้าของ) เพื่อไม่ให้ลูกน้องใช้สิทธิ์เจ้าของต่อ ---- */
+let lastActive = Date.now(), lockTimer = null;
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true }));
+function armAutoLock() {
+  clearInterval(lockTimer); lastActive = Date.now();
+  if (!isOwner()) return;
+  lockTimer = setInterval(() => {
+    const min = Number(loadLocal('autoLock', 15));
+    if (min && isOwner() && Date.now() - lastActive > min * 60000) { clearInterval(lockTimer); toast('ล็อกหน้าจออัตโนมัติ'); logout(); }
+  }, 20000);
+}
+async function changePasscode() {
+  const role = $('#pc-role').value, old = $('#pc-old').value.trim(), n1 = $('#pc-new').value.trim(), n2 = $('#pc-new2').value.trim();
+  if (!/^\d{6}$/.test(n1)) return toast('passcode ใหม่ต้องเป็นตัวเลข 6 หลัก', true);
+  if (n1 !== n2) return toast('passcode ใหม่ทั้งสองช่องไม่ตรงกัน', true);
+  if (n1 === old) return toast('passcode ใหม่ต้องไม่ซ้ำของเดิม', true);
+  await run(() => store.changePasscode(role, old, n1));
+  ['#pc-old', '#pc-new', '#pc-new2'].forEach(s => $(s).value = '');
+  toast('เปลี่ยน passcode ' + (role === 'owner' ? 'เจ้าของ' : 'ลูกน้อง') + ' แล้ว');
 }
 
 /* =========================================================
@@ -311,6 +369,7 @@ function onAuthChange(u) {
  * ========================================================= */
 $$('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(t) {
+  if (t === 'report' && !isOwner()) t = 'pos';
   S.tab = t;
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   $$('main .page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + t));
@@ -482,7 +541,7 @@ $('#ord-date').onchange = () => subscribeOrders();
 function subscribeOrders() {
   if (unsubOrders) unsubOrders();
   knownPending = null;
-  unsubOrders = store.onOrdersLive($('#ord-date').value || dayKey(), list => {
+  unsubOrders = store.onOrdersLive(isOwner() ? ($('#ord-date').value || dayKey()) : dayKey(), list => {
     S.orders = list;
     const pend = list.filter(o => o.status === 'pending');
     const b = $('#pending-badge'); b.textContent = pend.length; b.classList.toggle('hidden', !pend.length);
@@ -490,7 +549,7 @@ function subscribeOrders() {
     if (knownPending && custIds.some(id => !knownPending.has(id))) { beep(); toast('มีออเดอร์ใหม่จาก QR โต๊ะ'); }
     knownPending = new Set(custIds);
     if (S.tab === 'orders') renderOrders();
-  });
+  }, isOwner() ? 'owner' : 'staff');
 }
 function renderOrderFilters() {
   const f = [['pending', 'ค้างชำระ'], ['paid', 'ชำระแล้ว'], ['served', 'เสิร์ฟแล้ว'], ['cancelled', 'ยกเลิก'], ['all', 'ทั้งหมด']];
@@ -543,12 +602,12 @@ function renderMenuTable() {
         '<td><div class="pills static">' + (ops.length ? ops.map(o => '<span class="' + optClass(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></span>').join('') : '<span class="t-pill other"><b>฿' + fmtPrice(m.price) + '</b></span>') + '</div></td>' +
         '<td class="small">' + (toppingsOf(m).map(t => esc(t.name)).join(', ') || '<span class="muted">—</span>') + '</td>' +
         '<td><label class="toggle"><input type="checkbox" ' + (m.available !== false ? 'checked' : '') + ' onchange="toggleAvail(\'' + esc(m.id) + '\',this.checked)"><span></span>' + (m.available !== false ? 'ขาย' : 'หมด') + '</label></td>' +
-        '<td class="right" style="white-space:nowrap"><button class="btn-ghost btn-icon" title="แก้ไข" onclick="openMenuForm(\'' + esc(m.id) + '\')">' + ic('edit') + '</button> <button class="btn-ghost btn-icon" title="ลบ" onclick="delMenu(\'' + esc(m.id) + '\')">' + ic('trash') + '</button></td></tr>';
+        '<td class="right owner-only" style="white-space:nowrap"><button class="btn-ghost btn-icon" title="แก้ไข" onclick="openMenuForm(\'' + esc(m.id) + '\')">' + ic('edit') + '</button> <button class="btn-ghost btn-icon" title="ลบ" onclick="delMenu(\'' + esc(m.id) + '\')">' + ic('trash') + '</button></td></tr>';
     }).join('')).join('')
     : '<tr><td colspan="7" class="empty">ยังไม่มีเมนู · กด "นำเข้าเมนูจากป้ายร้าน" เพื่อใส่เมนู Dee Alert ทั้งหมด</td></tr>';
 }
 const cleanMenu = m => ({ id: m.id, name: m.name, category: m.category, price: Number(m.price) || 0, options: m.options || '', addons: m.addons == null ? null : m.addons, image: m.image || '', available: m.available !== false, sort: Number(m.sort) || 0 });
-async function toggleAvail(id, on) { const m = S.menu.find(x => x.id === id); if (m) await run(() => store.saveMenuItem({ ...cleanMenu(m), available: on })); }
+async function toggleAvail(id, on) { await run(() => store.setMenuAvailable(id, on)); }
 async function delMenu(id) {
   const m = S.menu.find(x => x.id === id);
   if (!confirm('ลบเมนู "' + (m ? m.name : '') + '" ?')) return;
@@ -682,6 +741,7 @@ function renderSettings() {
   $('#cust-url').value = APP_URL + '?mode=customer&table=1';
   $('#auto-print').checked = loadLocal('autoPrint', false); $('#auto-print').onchange = e => saveLocal('autoPrint', e.target.checked);
   $('#sound-on').checked = loadLocal('sound', true); $('#sound-on').onchange = e => saveLocal('sound', e.target.checked);
+  $('#auto-lock').value = String(loadLocal('autoLock', 15)); $('#auto-lock').onchange = e => { saveLocal('autoLock', Number(e.target.value)); armAutoLock(); };
   $('#demo-panel').classList.toggle('hidden', store.mode !== 'demo');
   renderPayQrPanel();
 }
@@ -973,7 +1033,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode });
 hydrateIcons();
 
 (async function init() {

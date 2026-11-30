@@ -48,13 +48,43 @@
 ไปที่ **Firestore → Rules** แล้ววางเนื้อหาจากไฟล์ `firestore.rules` จากนั้นกด **Publish**
 (หรือใช้ CLI: `firebase deploy --only firestore:rules`)
 
-### 3) สร้างบัญชีพนักงาน
-1. **Authentication → Users → Add user** แล้วใส่อีเมลและรหัสผ่าน
-2. คัดลอก **User UID** ของบัญชีนั้น
-3. **Firestore → Start collection** ตั้งชื่อ `staff` แล้วตั้ง Document ID = **UID ที่คัดลอกมา**
-   ใส่ field อะไรก็ได้ เช่น `name: "เจ้าของร้าน"`, `role: "owner"`
+### 3) สร้างบัญชี passcode (เจ้าของ / ลูกน้อง)
+ระบบเข้าด้วย **passcode 6 หลัก** โดย passcode คือ "รหัสผ่าน" ของบัญชีใน Firebase Auth
 
-> ถ้าล็อกอินแล้วขึ้นหน้า "ยังไม่มีสิทธิ์พนักงาน" ระบบจะแสดง UID ให้กดคัดลอกไปสร้างเอกสารในข้อ 3 ได้เลย
+1. **Authentication → Users → Add user** สร้าง 2 บัญชี
+
+   | Email | Password (= passcode) |
+   |---|---|
+   | `owner@deealert.cafe` | `123456` |
+   | `staff@deealert.cafe` | `253425` |
+
+2. ในรายการ Users ให้คัดลอก **User UID** ของแต่ละบัญชี
+3. **Firestore → Data →** คอลเลกชัน `staff` → **Add document** ทีละบัญชี
+
+   | Document ID | field `role` (string) | field `name` (string) |
+   |---|---|---|
+   | UID ของ owner@… | `owner` | `เจ้าของร้าน` |
+   | UID ของ staff@… | `staff` | `ลูกน้อง` |
+
+4. ตรวจว่าอีเมลใน `config.js → accounts` ตรงกับที่สร้างไว้
+
+**สิทธิ์ของแต่ละบทบาท** (บังคับที่ Firestore Rules ด้วย ไม่ใช่แค่ซ่อนปุ่ม)
+
+| | เจ้าของ | ลูกน้อง |
+|---|:-:|:-:|
+| ขายหน้าร้าน / รับชำระ / พักบิล / พิมพ์ใบเสร็จ | ✓ | ✓ |
+| ออเดอร์: รับชำระ, เสิร์ฟ, ยกเลิก | ✓ | ✓ (เฉพาะวันนี้) |
+| กดเมนู "หมด / ขาย" | ✓ | ✓ |
+| ดูออเดอร์ย้อนหลัง | ✓ | – |
+| เพิ่ม / แก้ราคา / ลบเมนู, นำเข้าเมนู | ✓ | – |
+| หน้าวิเคราะห์ & ส่งออก CSV | ✓ | – |
+| ตั้งค่าร้าน, QR รับเงิน, QR โต๊ะ | ✓ | – |
+| เปลี่ยน passcode | ✓ | – |
+
+- เจ้าของ**ล็อกหน้าจออัตโนมัติ**เมื่อไม่ได้ใช้งาน (ค่าเริ่มต้น 15 นาที ปรับได้ใน ตั้งค่า → Passcode) กันลูกน้องใช้สิทธิ์เจ้าของต่อ
+- กดไอคอน 🔒 มุมขวาบนเพื่อล็อกหน้าจอได้ทุกเมื่อ
+- **เปลี่ยน passcode** ได้ที่ ตั้งค่า → Passcode (ต้องรู้ passcode เดิม) ไม่ต้องเข้า Firebase Console
+- ยังเข้าด้วยอีเมลได้จากปุ่ม "เข้าด้วยอีเมล" ใต้แป้นตัวเลข
 
 ### 4) ใส่ค่าใน `config.js`
 ```js
@@ -67,6 +97,7 @@ window.CAFE_CONFIG = {
     messagingSenderId: '...',
     appId: '1:...:web:...'
   },
+  accounts: { owner: 'owner@deealert.cafe', staff: 'staff@deealert.cafe' },
   publicUrl: ''   // ใส่โดเมนจริงหลัง deploy เช่น 'https://deealert.vercel.app/'
 };
 ```
@@ -130,6 +161,6 @@ git add . && git commit -m "Dee Alert POS v2 (Firebase)" && git push
 
 ## โหมดทดลอง
 ถ้า `config.js` ยังว่าง หน้าเว็บจะทำงานแบบ Demo (ข้อมูลเก็บในเบราว์เซอร์)
-- ล็อกอินด้วยอีเมลและรหัสผ่านอะไรก็ได้
+- passcode เจ้าของ `123456` · ลูกน้อง `253425`
 - ไปที่ **ตั้งค่า → สร้างยอดขายตัวอย่าง 30 วัน** เพื่อดูหน้าวิเคราะห์
 - ทดลองบนเครื่องตัวเองต้องเปิดผ่าน web server เช่น `npx serve .` หรือ `python3 -m http.server` (เปิดไฟล์ตรง ๆ ไม่ได้ เพราะใช้ ES modules)

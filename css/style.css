@@ -454,3 +454,14 @@ body.customer .menu-area .grid{grid-template-columns:repeat(auto-fill,minmax(160
 }
 .tops .grow{text-align:left}
 body.customer .demo-flag{top:auto;bottom:88px}
+
+/* ---------- v4: passcode & บทบาท ---------- */
+body.role-staff .owner-only{display:none!important}
+body.role-owner .staff-only{display:none!important}
+.role-badge{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.role-badge.owner{background:var(--brand);color:#fff}
+.role-badge.staff{background:var(--cream);color:var(--coffee)}
+.pinpad button svg.ic{width:24px;height:24px}
+.pin-dots.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+#pin-msg{min-height:20px}

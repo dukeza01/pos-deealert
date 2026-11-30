@@ -32,11 +32,11 @@
       <button data-tab="pos" class="active"><i data-ic="cart"></i><span class="lbl">ขาย</span></button>
       <button data-tab="orders"><i data-ic="receipt"></i><span class="lbl">ออเดอร์</span> <span class="badge hidden" id="pending-badge">0</span></button>
       <button data-tab="menu"><i data-ic="list"></i><span class="lbl">เมนู</span></button>
-      <button data-tab="report"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
+      <button data-tab="report" class="owner-only"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
       <button data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
     </nav>
-    <span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
-    <button class="btn-ghost btn-icon" onclick="logout()" title="ออกจากระบบ"><i data-ic="logout"></i></button>
+    <span class="role-badge" id="role-badge"></span><span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
+    <button class="btn-ghost btn-icon" onclick="logout()" title="ล็อกหน้าจอ / ออกจากระบบ"><i data-ic="lock"></i></button>
   </header>
   <main>
     <!-- POS -->
@@ -71,7 +71,7 @@
     <!-- ORDERS -->
     <section class="page hidden" id="page-orders">
       <div class="page-title"><h2>ออเดอร์</h2><span class="muted small">อัปเดตอัตโนมัติแบบเรียลไทม์</span><span class="grow"></span>
-        <input type="date" id="ord-date" style="width:auto">
+        <input type="date" id="ord-date" class="owner-only" style="width:auto">
       </div>
       <div class="toolbar" id="ord-filters"></div>
       <div class="orders" id="ord-list"></div>
@@ -80,8 +80,9 @@
     <!-- MENU ADMIN -->
     <section class="page hidden" id="page-menu">
       <div class="page-title"><h2 class="grow">เมนู</h2>
-        <button onclick="importShopMenu()"><i data-ic="upload"></i>นำเข้าเมนูจากป้ายร้าน</button>
-        <button class="btn-primary" onclick="openMenuForm()"><i data-ic="plus"></i>เพิ่มเมนู</button>
+        <span class="muted small staff-only">ลูกน้องเปลี่ยนได้เฉพาะสถานะ ขาย / หมด</span>
+        <button class="owner-only" onclick="importShopMenu()"><i data-ic="upload"></i>นำเข้าเมนูจากป้ายร้าน</button>
+        <button class="btn-primary owner-only" onclick="openMenuForm()"><i data-ic="plus"></i>เพิ่มเมนู</button>
       </div>
       <div class="panel" style="padding:4px 14px;overflow-x:auto">
         <table class="list">
@@ -114,17 +115,17 @@
     <!-- SETTINGS -->
     <section class="page hidden" id="page-settings">
       <div class="page-title"><h2>ตั้งค่า</h2></div>
-      <div class="panel">
+      <div class="panel owner-only">
         <h3>ข้อมูลร้าน & ใบเสร็จ</h3>
         <div class="form-grid" id="set-form"></div>
         <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn-primary" onclick="saveSettingsForm()">บันทึกการตั้งค่า</button></div>
       </div>
-      <div class="panel">
+      <div class="panel owner-only">
         <h3>QR รับเงิน</h3>
         <p class="muted small" style="margin:0 0 6px">เลือกวิธีแสดง QR ตอนรับชำระ: สร้างจากเบอร์ PromptPay หรือใช้รูป QR ของร้าน (เช่น QR แม่มณี / K SHOP / QR ร้านค้าของธนาคาร)</p>
         <div id="payqr-panel"></div>
       </div>
-      <div class="panel">
+      <div class="panel owner-only">
         <h3>QR สั่งเครื่องดื่มประจำโต๊ะ</h3>
         <p class="muted small" style="margin:0">ลูกค้าสแกนแล้วสั่งเองได้ ออเดอร์จะเด้งเข้าแท็บ "ออเดอร์" ทันที</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end">
@@ -139,7 +140,20 @@
         <label class="switch"><input type="checkbox" id="sound-on"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
         <div class="muted small" id="acct-info" style="margin-top:8px"></div>
       </div>
-      <div class="panel hidden" id="demo-panel">
+      <div class="panel owner-only">
+        <h3>Passcode</h3>
+        <p class="muted small" style="margin:0 0 10px">เปลี่ยน passcode 6 หลักของเจ้าของหรือลูกน้อง (ต้องใส่ passcode เดิม)</p>
+        <div class="row" style="flex-wrap:wrap;align-items:flex-end">
+          <div><label>บัญชี</label><select id="pc-role" style="width:auto"><option value="staff">ลูกน้อง</option><option value="owner">เจ้าของ</option></select></div>
+          <div><label>passcode เดิม</label><input id="pc-old" type="password" inputmode="numeric" maxlength="6" style="width:130px" autocomplete="off"></div>
+          <div><label>passcode ใหม่</label><input id="pc-new" type="password" inputmode="numeric" maxlength="6" style="width:130px" autocomplete="new-password"></div>
+          <div><label>ยืนยัน passcode ใหม่</label><input id="pc-new2" type="password" inputmode="numeric" maxlength="6" style="width:130px" autocomplete="new-password"></div>
+          <button class="btn-primary" onclick="changePasscode()">เปลี่ยน passcode</button>
+        </div>
+        <label class="switch" style="margin-top:14px">ล็อกหน้าจออัตโนมัติเมื่อเจ้าของไม่ได้ใช้งาน
+          <select id="auto-lock" style="width:auto;padding:5px 8px"><option value="5">5 นาที</option><option value="15">15 นาที</option><option value="30">30 นาที</option><option value="0">ไม่ล็อก</option></select></label>
+      </div>
+      <div class="panel hidden owner-only" id="demo-panel">
         <h3>โหมดทดลอง</h3>
         <p class="muted small" style="margin:0 0 10px">ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ใส่ค่า Firebase ใน config.js เพื่อใช้งานจริง</p>
         <div class="row"><button onclick="seedDemo()"><i data-ic="chart"></i>สร้างยอดขายตัวอย่าง 30 วัน</button><button class="btn-bad" onclick="resetDemo()">ล้างข้อมูลทดลอง</button></div>
@@ -150,21 +164,31 @@
 
 <!-- ================= LOGIN ================= -->
 <div id="login" class="hidden">
-  <form class="login-box" id="login-form" autocomplete="on">
+  <div class="login-box" id="pin-box">
     <img class="logo-img" data-logo alt="">
     <h2 id="login-shop">Dee Alert</h2>
-    <div class="muted small" style="margin-bottom:18px">เข้าสู่ระบบพนักงาน</div>
+    <div class="muted small" id="pin-msg">ใส่ passcode 6 หลัก</div>
+    <div class="pin-dots" id="pin-dots"></div>
+    <div class="pinpad" id="pinpad"></div>
+    <button class="btn-ghost small" style="margin-top:18px" onclick="showEmailLogin(true)">เข้าด้วยอีเมล</button>
+    <div class="muted small" id="login-hint" style="margin-top:6px"></div>
+  </div>
+  <form class="login-box hidden" id="login-form" autocomplete="on">
+    <img class="logo-img" data-logo alt="">
+    <h2>เข้าด้วยอีเมล</h2>
+    <div class="muted small" style="margin-bottom:18px">สำหรับบัญชีพนักงานแบบอีเมล</div>
     <input id="login-email" type="email" placeholder="อีเมล" autocomplete="username" required>
     <input id="login-pass" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required style="margin-top:10px">
     <button class="btn-primary btn-lg" style="width:100%;margin-top:14px" id="login-btn">เข้าสู่ระบบ</button>
-    <div class="muted small" id="login-hint" style="margin-top:14px"></div>
+    <button type="button" class="btn-ghost small" style="margin-top:12px" onclick="showEmailLogin(false)">กลับไปใช้ passcode</button>
   </form>
   <div class="login-box hidden" id="no-access">
     <img class="logo-img" data-logo alt="">
     <h2>ยังไม่มีสิทธิ์พนักงาน</h2>
     <p class="muted small">ให้เจ้าของร้านเพิ่มเอกสารใน Firestore<br>คอลเลกชัน <b>staff</b> · Document ID:</p>
     <div class="uid-box" id="no-access-uid" onclick="navigator.clipboard && navigator.clipboard.writeText(this.textContent)" title="คลิกเพื่อคัดลอก"></div>
-    <button style="margin-top:16px" onclick="logout()">ออกจากระบบ</button>
+    <p class="muted small">ใส่ field <b>role</b> = <b>owner</b> (เจ้าของ) หรือ <b>staff</b> (ลูกน้อง)</p>
+    <button style="margin-top:6px" onclick="logout()">ออกจากระบบ</button>
   </div>
 </div>
 

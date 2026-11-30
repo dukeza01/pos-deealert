@@ -1,8 +1,11 @@
 rules_version = '2';
 
 // Dee Alert POS — Firestore Security Rules
-// - ลูกค้า (ไม่ต้องล็อกอิน): อ่านเมนู/ตั้งค่าร้าน, สร้างออเดอร์สถานะ "pending" เท่านั้น, อ่านออเดอร์ของตัวเองด้วย id
-// - พนักงาน: ต้องล็อกอิน และมีเอกสาร staff/{uid}
+// บทบาท (เก็บในเอกสาร staff/{uid}.role)
+//   owner  เจ้าของร้าน  : ทำได้ทุกอย่าง
+//   staff  ลูกน้อง      : ขายหน้าร้าน, รับชำระ/เสิร์ฟ/ยกเลิกออเดอร์วันนี้, กดเมนู "หมด/ขาย"
+//                        ห้ามแก้ราคา/เมนู/ตั้งค่าร้าน, ห้ามดูออเดอร์ย้อนหลัง (รายงาน)
+// ลูกค้า (ไม่ล็อกอิน)   : อ่านเมนู/ตั้งค่าร้าน, สร้างออเดอร์ "pending", อ่านออเดอร์ตัวเองด้วย id
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -10,20 +13,27 @@ service cloud.firestore {
       return request.auth != null
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
+    function isOwner() {
+      return isStaff()
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'owner';
+    }
 
     match /settings/{id} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isOwner();
     }
 
     match /menu/{id} {
       allow read: if true;
-      allow write: if isStaff();
+      allow create, delete: if isOwner();
+      // ลูกน้องเปลี่ยนได้เฉพาะสถานะ ขาย/หมด
+      allow update: if isOwner()
+        || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['available']));
     }
 
     match /staff/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
-      allow write: if false;            // เพิ่มพนักงานผ่าน Firebase Console เท่านั้น
+      allow write: if false;            // เพิ่ม/แก้บทบาทผ่าน Firebase Console เท่านั้น
     }
 
     // ตัวนับเลขคิวรายวัน: เพิ่มได้ทีละ 1 เท่านั้น
@@ -31,12 +41,16 @@ service cloud.firestore {
       allow get: if true;
       allow create: if request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1;
       allow update: if request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == resource.data.n + 1;
-      allow delete: if isStaff();
+      allow delete: if isOwner();
     }
 
     match /orders/{id} {
       allow get: if true;               // อ่านทีละออเดอร์ (id สุ่ม เดาไม่ได้) — ให้ลูกค้าดูสถานะ
-      allow list, update, delete: if isStaff();
+      // เจ้าของดูได้ทั้งหมด · ลูกน้องดูได้เฉพาะออเดอร์ไม่เกิน 36 ชั่วโมง
+      allow list: if isOwner()
+        || (isStaff() && resource.data.createdAt > request.time - duration.value(36, 'h'));
+      allow update: if isStaff();
+      allow delete: if isOwner();
       allow create: if isStaff() || isValidCustomerOrder();
     }
 

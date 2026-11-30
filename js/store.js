@@ -56,15 +56,17 @@ const sortDesc = arr => arr.sort((a, b) => b.createdAtMs - a.createdAtMs);
 
 export async function createStore(config) {
   const fb = config && config.firebase;
-  if (fb && fb.apiKey && fb.projectId) return createFirebaseStore(fb);
+  if (fb && fb.apiKey && fb.projectId) return createFirebaseStore(fb, config.accounts || {});
   return createDemoStore();
 }
 
 /* =========================================================
  *  FIREBASE
  * ========================================================= */
-async function createFirebaseStore(cfg) {
-  const [{ initializeApp }, fs, au] = await Promise.all([import(FB('firebase-app')), import(FB('firebase-firestore')), import(FB('firebase-auth'))]);
+/** บัญชีตามบทบาท: passcode = รหัสผ่าน Firebase Auth ของอีเมลนั้น (ลองเจ้าของก่อน แล้วพนักงาน) */
+const ROLE_ORDER = ['owner', 'staff'];
+async function createFirebaseStore(cfg, accounts) {
+  const [{ initializeApp, deleteApp }, fs, au] = await Promise.all([import(FB('firebase-app')), import(FB('firebase-firestore')), import(FB('firebase-auth'))]);
   const app = initializeApp(cfg);
   let db;
   try {
@@ -85,12 +87,43 @@ async function createFirebaseStore(cfg) {
     onAuth(cb) {
       return au.onAuthStateChanged(auth, async u => {
         if (!u) return cb(null);
-        let isStaff = false;
-        try { isStaff = (await getDoc(doc(db, 'staff', u.uid))).exists(); } catch (e) {}
-        cb({ uid: u.uid, email: u.email, isStaff });
+        let isStaff = false, role = 'staff', name = '';
+        try {
+          const s = await getDoc(doc(db, 'staff', u.uid));
+          isStaff = s.exists();
+          if (isStaff) { role = s.data().role === 'owner' ? 'owner' : 'staff'; name = s.data().name || ''; }
+        } catch (e) {}
+        cb({ uid: u.uid, email: u.email, isStaff, role, name });
       });
     },
     signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw).catch(e => { throw new Error(authErr(e)); }),
+    hasPasscode: () => ROLE_ORDER.some(r => accounts[r]),
+    async signInPasscode(code) {
+      if (!/^\d{6}$/.test(code)) throw new Error('passcode ต้องเป็นตัวเลข 6 หลัก');
+      for (const role of ROLE_ORDER) {
+        if (!accounts[role]) continue;
+        try { await au.signInWithEmailAndPassword(auth, accounts[role], code); return role; }
+        catch (e) {
+          if (/too-many-requests/.test(e.code)) throw new Error('ใส่ผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่');
+          if (/network/.test(e.code)) throw new Error('เชื่อมต่ออินเทอร์เน็ตไม่ได้');
+          if (!/invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code)) throw new Error(authErr(e));
+        }
+      }
+      throw new Error('passcode ไม่ถูกต้อง');
+    },
+    /** เปลี่ยน passcode ของบทบาทใดก็ได้ (ต้องรู้ passcode เดิม) — ใช้ Firebase app แยก จึงไม่หลุดจากบัญชีที่ใช้อยู่ */
+    async changePasscode(role, oldCode, newCode) {
+      if (!accounts[role]) throw new Error('ยังไม่ได้ตั้งบัญชี ' + role + ' ใน config.js');
+      if (!/^\d{6}$/.test(newCode)) throw new Error('passcode ใหม่ต้องเป็นตัวเลข 6 หลัก');
+      const tmp = initializeApp(cfg, 'pc-' + Date.now());
+      try {
+        const a2 = au.getAuth(tmp);
+        await au.signInWithEmailAndPassword(a2, accounts[role], oldCode).catch(e => { throw new Error(/too-many/.test(e.code) ? 'ลองหลายครั้งเกินไป กรุณารอสักครู่' : 'passcode เดิมไม่ถูกต้อง'); });
+        await au.updatePassword(a2.currentUser, newCode);
+        await au.signOut(a2);
+      } finally { await deleteApp(tmp).catch(() => {}); }
+    },
+    setMenuAvailable: (id, on) => updateDoc(doc(db, 'menu', id), { available: !!on }),
     signOut: () => au.signOut(auth),
     saveSettings: patch => setDoc(doc(db, 'settings', 'shop'), patch, { merge: true }),
     async saveMenuItem(item) {
@@ -119,8 +152,13 @@ async function createFirebaseStore(cfg) {
       if (p.status === 'paid') p.paidAt = serverTimestamp();
       await updateDoc(doc(db, 'orders', id), p);
     },
-    onOrdersLive(day, cb) {
+    onOrdersLive(day, cb, role) {
       const A = new Map(), B = new Map();
+      if (role === 'staff') {
+        // พนักงาน: เห็นเฉพาะออเดอร์ของวันนี้ (Rules อนุญาตย้อนหลังไม่เกิน 36 ชม.)
+        const start = new Date(); start.setHours(0, 0, 0, 0);
+        return onSnapshot(query(collection(db, 'orders'), where('createdAt', '>=', start)), qs => cb(sortDesc(qs.docs.map(d => normalizeOrder(d.id, snapData(d))))), e => console.error(e));
+      }
       const emit = () => { const m = new Map([...A, ...B]); cb(sortDesc([...m.values()])); };
       const u1 = onSnapshot(query(collection(db, 'orders'), where('dayKey', '==', day)), qs => { A.clear(); qs.forEach(d => A.set(d.id, normalizeOrder(d.id, snapData(d)))); emit(); }, e => console.error(e));
       const u2 = onSnapshot(query(collection(db, 'orders'), where('status', '==', 'pending')), qs => { B.clear(); qs.forEach(d => B.set(d.id, normalizeOrder(d.id, snapData(d)))); emit(); }, e => console.error(e));
@@ -167,8 +205,23 @@ function createDemoStore() {
     mode: 'demo',
     onSettings: cb => watch(() => cb({ ...DEFAULT_SETTINGS, ...clone(db.settings) })),
     onMenu: cb => watch(() => cb(clone(db.menu).sort((a, b) => (a.sort || 0) - (b.sort || 0)))),
-    onAuth: cb => watch(() => cb(db.user ? { ...db.user, isStaff: true } : null)),
-    async signIn(email, pw) { if (!email || !pw) throw new Error('กรอกอีเมลและรหัสผ่าน'); db.user = { uid: 'demo', email }; save(); },
+    onAuth: cb => watch(() => cb(db.user ? { role: 'owner', ...db.user, isStaff: true } : null)),
+    async signIn(email, pw) { if (!email || !pw) throw new Error('กรอกอีเมลและรหัสผ่าน'); db.user = { uid: 'demo', email, role: 'owner' }; save(); },
+    hasPasscode: () => true,
+    async signInPasscode(code) {
+      await later();
+      const codes = db.passcodes || (db.passcodes = { owner: '123456', staff: '253425' });
+      const role = ['owner', 'staff'].find(r => codes[r] === code);
+      if (!role) throw new Error('passcode ไม่ถูกต้อง');
+      db.user = { uid: 'demo-' + role, email: role + '@demo', role }; save(); return role;
+    },
+    async changePasscode(role, oldCode, newCode) {
+      const codes = db.passcodes || (db.passcodes = { owner: '123456', staff: '253425' });
+      if (codes[role] !== oldCode) throw new Error('passcode เดิมไม่ถูกต้อง');
+      if (!/^\d{6}$/.test(newCode)) throw new Error('passcode ใหม่ต้องเป็นตัวเลข 6 หลัก');
+      codes[role] = newCode; save();
+    },
+    async setMenuAvailable(id, on) { const m = db.menu.find(x => x.id === id); if (m) { m.available = !!on; save(); } },
     async signOut() { db.user = null; save(); },
     async saveSettings(p) { Object.assign(db.settings, p); save(); },
     async saveMenuItem(item) {
@@ -185,7 +238,7 @@ function createDemoStore() {
       save(); return later(normalizeOrder(id, db.orders[id]));
     },
     async updateOrder(id, patch) { const p = { ...patch }; if (p.status === 'paid') p.paidAtMs = Date.now(); Object.assign(db.orders[id], p); save(); },
-    onOrdersLive: (day, cb) => watch(() => cb(sortDesc(Object.entries(db.orders).filter(([, o]) => o.dayKey === day || o.status === 'pending').map(([id, o]) => normalizeOrder(id, clone(o)))))),
+    onOrdersLive: (day, cb, role) => watch(() => cb(sortDesc(Object.entries(db.orders).filter(([, o]) => role === 'staff' ? o.dayKey === dayKey() : (o.dayKey === day || o.status === 'pending')).map(([id, o]) => normalizeOrder(id, clone(o)))))),
     onOrder: (id, cb) => watch(() => cb(db.orders[id] ? normalizeOrder(id, clone(db.orders[id])) : null)),
     async getOrdersRange(from, to) { return later(sortDesc(Object.entries(db.orders).filter(([, o]) => o.dayKey >= from && o.dayKey <= to).map(([id, o]) => normalizeOrder(id, clone(o))))); },
     /** สร้างข้อมูลขายย้อนหลังสำหรับทดลองหน้า วิเคราะห์ */
