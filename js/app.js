@@ -3,8 +3,9 @@
  * ข้อมูลผ่าน store.js (Firebase หรือ Demo) · วิเคราะห์ผ่าน analytics.js
  */
 import { esc, r2, money, dayKey, addDays, parseOptions, calcTotals, priceLines, itemsText, customerKey,
-  promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL } from './core.js';
-import { createStore } from './store.js';
+  promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL, allowedToppings, optionPrices } from './core.js';
+import { createStore, sampleMenuItems, SHOP_TOPPINGS } from './store.js';
+import { drinkArt, artBg } from './art.js';
 import { analyze, insights, toCSV, DOW } from './analytics.js';
 
 const CONFIG = window.CAFE_CONFIG || {};
@@ -123,70 +124,140 @@ const menuMap = () => Object.fromEntries(S.menu.map(m => [m.id, m]));
 /* =========================================================
  *  MENU GRID / ITEM MODAL / CART
  * ========================================================= */
+const TEMP_CLASS = { ร้อน: 'hot', เย็น: 'iced', ปั่น: 'blended' };
+const optClass = name => 't-pill ' + (TEMP_CLASS[name] || 'other');
+const toppingsOf = m => allowedToppings(m, S.settings.toppings);
+const isDrinkMenu = m => !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake/i.test(m.category);
+const sweetList = () => String(S.settings.sweetLevels || '').split(',').map(s => s.trim()).filter(Boolean);
 function categories() { const c = []; S.menu.forEach(m => { if (!c.includes(m.category)) c.push(m.category); }); return ['ทั้งหมด', ...c]; }
-function renderCats(el, onPick) {
+function renderCats(el, onPick, onlyAvail) {
   if (!categories().includes(S.cat)) S.cat = 'ทั้งหมด';
-  el.innerHTML = categories().map(c => '<span class="chip' + (c === S.cat ? ' active' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</span>').join('');
+  const n = c => S.menu.filter(m => (!onlyAvail || m.available !== false) && (c === 'ทั้งหมด' || m.category === c)).length;
+  el.innerHTML = categories().map(c => '<span class="chip' + (c === S.cat ? ' active' : '') + '" data-c="' + esc(c) + '">' + esc(c) + ' <span class="cnt">' + n(c) + '</span></span>').join('');
   el.querySelectorAll('.chip').forEach(ch => ch.onclick = () => { S.cat = ch.dataset.c; onPick(); });
 }
-function itemCard(m, showOff) {
-  const img = m.image ? '<img src="' + esc(m.image) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=placeholderHtml()">' : placeholderHtml();
-  const from = (m.optionList || []).some(o => o.add > 0) ? '<span class="from">เริ่ม </span>' : '';
-  return '<div class="card' + (m.available === false && showOff ? ' off' : '') + '" data-id="' + esc(m.id) + '"><div class="img">' + img + '</div>' +
-    '<div class="info"><div class="name">' + esc(m.name) + '</div><div class="price">' + from + '฿' + money(m.price) + '</div></div></div>';
+const artHtml = m => '<div class="art-wrap" style="background:' + artBg(m) + '">' + drinkArt(m) + '</div>';
+function thumbHtml(m, cls = 'thumb') {
+  return m.image ? '<img class="' + cls + '" src="' + esc(m.image) + '" referrerpolicy="no-referrer">' : '<div class="' + cls + ' art-thumb" style="background:' + artBg(m) + '">' + drinkArt(m) + '</div>';
 }
+function itemCard(m, showOff) {
+  const inCart = S.cart.filter(c => c.itemId === m.id).reduce((a, c) => a + c.qty, 0);
+  const img = m.image ? '<img src="' + esc(m.image) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : drinkArt(m);
+  const ops = optionPrices(m);
+  const pills = ops.length
+    ? ops.map(o => '<button class="' + optClass(o.name) + '" data-opt="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></button>').join('')
+    : '<button class="t-pill other" data-opt=""><span>ราคา</span><b>' + fmtPrice(m.price) + '</b></button>';
+  return '<div class="card' + (m.available === false && showOff ? ' off' : '') + '" data-id="' + esc(m.id) + '">' +
+    '<div class="img" style="background:' + (m.image ? 'var(--cream)' : artBg(m)) + '">' + img + (inCart ? '<span class="incart">' + inCart + '</span>' : '') + '</div>' +
+    '<div class="info"><div class="name">' + esc(m.name) + '</div><div class="pills">' + pills + '</div></div></div>';
+}
+const fmtPrice = n => Number(n) % 1 ? money(n) : String(Number(n));
 function filteredMenu(q, onlyAvail) {
   q = (q || '').trim().toLowerCase();
   return S.menu.filter(m => (!onlyAvail || m.available !== false) && (S.cat === 'ทั้งหมด' || m.category === S.cat) && (!q || m.name.toLowerCase().includes(q)));
 }
-function openItemModal(id, onAdd) {
+/** แสดงเมนูแบ่งตามหมวด (เมื่อเลือก "ทั้งหมด") เหมือนป้ายเมนูหน้าร้าน */
+function menuGridHtml(list, showOff) {
+  if (!list.length) return '<div class="empty">ไม่พบเมนู</div>';
+  if (S.cat !== 'ทั้งหมด') return '<div class="grid">' + list.map(m => itemCard(m, showOff)).join('') + '</div>';
+  const cats = [...new Set(list.map(m => m.category))];
+  return cats.map(c => '<div class="cat-sec"><div class="cat-h"><h3>' + esc(c) + '</h3><span class="muted small">' + list.filter(m => m.category === c).length + ' เมนู</span></div>' +
+    '<div class="grid">' + list.filter(m => m.category === c).map(m => itemCard(m, showOff)).join('') + '</div></div>').join('');
+}
+/** ผูกการแตะการ์ด: แตะปุ่มราคา = เพิ่มด่วน (พนักงาน) / เปิดตัวเลือก (ลูกค้า) · แตะการ์ด = เปิดตัวเลือก */
+function bindCards(root, onChange, quick) {
+  root.querySelectorAll('.card').forEach(card => {
+    const id = card.dataset.id;
+    card.onclick = e => {
+      const pill = e.target.closest('.t-pill');
+      const m = S.menu.find(x => x.id === id);
+      if (!m || m.available === false) return;
+      if (pill && quick) {
+        const opt = pill.dataset.opt;
+        const price = opt ? (optionPrices(m).find(o => o.name === opt) || {}).price : m.price;
+        addToCart({ itemId: m.id, name: m.name, option: opt, addons: [], sweet: isDrinkMenu(m) ? (sweetList()[0] || '') : '', note: '', qty: 1, unitPrice: r2(price) });
+        card.classList.remove('bump'); void card.offsetWidth; card.classList.add('bump');
+        return onChange();
+      }
+      openItemModal(id, onChange, pill ? { option: pill.dataset.opt } : {});
+    };
+  });
+}
+/**
+ * หน้าต่างเลือกรายละเอียด
+ * preset: {option, sweet, addons:[], note, qty, cartIndex} — cartIndex = แก้ไขรายการในตะกร้า
+ */
+function openItemModal(id, onDone, preset = {}) {
   const m = S.menu.find(x => x.id === id);
   if (!m || m.available === false) return;
-  const opts = m.optionList || [];
-  const sweets = String(S.settings.sweetLevels || '').split(',').map(s => s.trim()).filter(Boolean);
-  const isDrink = !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake/i.test(m.category);
-  const sel = { option: opts[0]?.name || '', sweet: isDrink ? (sweets[0] || '') : '', qty: 1 };
-  const bg = modal(head(esc(m.name), esc(m.category)) +
-    (m.image ? '<img src="' + esc(m.image) + '" referrerpolicy="no-referrer" class="item-hero" onerror="this.remove()">' : '') +
-    (opts.length ? '<label>ประเภท</label><div class="opts" id="im-opt">' + opts.map(o => '<span class="chip" data-v="' + esc(o.name) + '">' + esc(o.name) + (o.add ? ' +' + o.add : '') + '</span>').join('') + '</div>' : '') +
-    (isDrink && sweets.length ? '<label>ความหวาน</label><div class="opts" id="im-sweet">' + sweets.map(s => '<span class="chip" data-v="' + esc(s) + '">' + esc(s) + '</span>').join('') + '</div>' : '') +
-    '<label>หมายเหตุ</label><input id="im-note" maxlength="100" placeholder="เช่น ไม่ใส่น้ำแข็ง, แยกน้ำแข็ง">' +
-    '<div class="row" style="margin-top:18px"><div class="qty"><button data-q="-1">' + ic('minus') + '</button><strong id="im-qty">1</strong><button data-q="1">' + ic('plus') + '</button></div>' +
-    '<button class="btn-primary btn-lg grow" id="im-add">เพิ่ม ฿<span id="im-price"></span></button></div>');
-  const add = () => (opts.find(o => o.name === sel.option) || {}).add || 0;
+  const ops = optionPrices(m), tops = toppingsOf(m), sweets = isDrinkMenu(m) ? sweetList() : [];
+  const editing = preset.cartIndex != null;
+  const sel = {
+    option: ops.some(o => o.name === preset.option) ? preset.option : (ops[0]?.name || ''),
+    sweet: preset.sweet != null && preset.sweet !== '' ? preset.sweet : (sweets[0] || ''),
+    addons: new Set((preset.addons || []).map(a => a.name || a)),
+    qty: preset.qty || 1
+  };
+  const bg = modal(
+    '<div class="im-head">' + (m.image ? '<img class="im-art" src="' + esc(m.image) + '" referrerpolicy="no-referrer">' : '<div class="im-art" style="background:' + artBg(m) + '">' + drinkArt(m) + '</div>') +
+      '<div class="grow"><div class="muted small">' + esc(m.category) + '</div><h3>' + esc(m.name) + '</h3><div class="im-from" id="im-unit"></div></div>' +
+      '<button class="btn-ghost btn-icon" onclick="closeModal()">' + ic('x') + '</button></div>' +
+    (ops.length > 1 || (ops.length === 1 && ops[0].name) ? '<div class="im-sec"><div class="im-lbl">เลือกแบบ</div><div class="seg-opts" id="im-opt">' +
+      ops.map(o => '<button class="' + optClass(o.name) + ' big" data-v="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>฿' + fmtPrice(o.price) + '</b></button>').join('') + '</div></div>' : '') +
+    (sweets.length ? '<div class="im-sec"><div class="im-lbl">ความหวาน</div><div class="seg" id="im-sweet">' + sweets.map(s => '<button data-v="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div></div>' : '') +
+    (tops.length ? '<div class="im-sec"><div class="im-lbl">ท็อปปิ้ง <span class="muted">(เลือกได้หลายอย่าง)</span></div><div class="tops" id="im-tops">' +
+      tops.map(t => '<button data-v="' + esc(t.name) + '"><span class="tick">' + ic('check') + '</span><span class="grow">' + esc(t.name) + '</span><b>+฿' + fmtPrice(t.add) + '</b></button>').join('') + '</div></div>' : '') +
+    '<div class="im-sec"><input id="im-note" maxlength="100" placeholder="หมายเหตุ เช่น ไม่ใส่น้ำแข็ง, แยกน้ำแข็ง" value="' + esc(preset.note || '') + '"></div>' +
+    '<div class="im-foot"><div class="qty big"><button data-q="-1">' + ic('minus') + '</button><strong id="im-qty">1</strong><button data-q="1">' + ic('plus') + '</button></div>' +
+    '<button class="btn-primary btn-lg grow" id="im-add"><span>' + (editing ? 'บันทึก' : 'เพิ่มลงตะกร้า') + '</span><span id="im-price"></span></button></div>', { width: 460 });
+  bg.querySelector('.modal').classList.add('item-modal');
+  const unit = () => r2(m.price + ((ops.find(o => o.name === sel.option) || {}).add || 0) + tops.filter(t => sel.addons.has(t.name)).reduce((a, t) => a + t.add, 0));
   const refresh = () => {
-    bg.querySelectorAll('#im-opt .chip').forEach(c => c.classList.toggle('active', c.dataset.v === sel.option));
-    bg.querySelectorAll('#im-sweet .chip').forEach(c => c.classList.toggle('active', c.dataset.v === sel.sweet));
+    bg.querySelectorAll('#im-opt button').forEach(c => c.classList.toggle('active', c.dataset.v === sel.option));
+    bg.querySelectorAll('#im-sweet button').forEach(c => c.classList.toggle('active', c.dataset.v === sel.sweet));
+    bg.querySelectorAll('#im-tops button').forEach(c => c.classList.toggle('active', sel.addons.has(c.dataset.v)));
     bg.querySelector('#im-qty').textContent = sel.qty;
-    bg.querySelector('#im-price').textContent = money((m.price + add()) * sel.qty);
+    bg.querySelector('#im-unit').textContent = '฿' + money(unit()) + ' / แก้ว';
+    bg.querySelector('#im-price').textContent = '฿' + money(unit() * sel.qty);
   };
   bg.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { sel.qty = Math.max(1, Math.min(99, sel.qty + Number(b.dataset.q))); refresh(); });
-  bg.querySelectorAll('#im-opt .chip').forEach(c => c.onclick = () => { sel.option = c.dataset.v; refresh(); });
-  bg.querySelectorAll('#im-sweet .chip').forEach(c => c.onclick = () => { sel.sweet = c.dataset.v; refresh(); });
+  bg.querySelectorAll('#im-opt button').forEach(c => c.onclick = () => { sel.option = c.dataset.v; refresh(); });
+  bg.querySelectorAll('#im-sweet button').forEach(c => c.onclick = () => { sel.sweet = c.dataset.v; refresh(); });
+  bg.querySelectorAll('#im-tops button').forEach(c => c.onclick = () => { sel.addons.has(c.dataset.v) ? sel.addons.delete(c.dataset.v) : sel.addons.add(c.dataset.v); refresh(); });
   bg.querySelector('#im-add').onclick = () => {
-    addToCart({ itemId: m.id, name: m.name, option: sel.option, sweet: sel.sweet, note: bg.querySelector('#im-note').value.trim(), qty: sel.qty, unitPrice: r2(m.price + add()) });
-    closeModal(bg); onAdd && onAdd();
+    const it = { itemId: m.id, name: m.name, option: sel.option, sweet: sel.sweet, note: bg.querySelector('#im-note').value.trim(), qty: sel.qty,
+      addons: tops.filter(t => sel.addons.has(t.name)).map(t => ({ name: t.name, price: t.add })), unitPrice: unit() };
+    if (editing) S.cart.splice(preset.cartIndex, 1);
+    addToCart(it, editing ? preset.cartIndex : null);
+    closeModal(bg); onDone && onDone();
   };
   refresh();
 }
-function addToCart(it) {
-  const key = [it.itemId, it.option, it.sweet, it.note].join('|');
+function addToCart(it, at) {
+  const key = [it.itemId, it.option, (it.addons || []).map(a => a.name).sort().join('+'), it.sweet, it.note].join('|');
   const ex = S.cart.find(c => c.key === key);
-  if (ex) ex.qty = Math.min(99, ex.qty + it.qty); else S.cart.push({ ...it, key });
+  if (ex) ex.qty = Math.min(99, ex.qty + it.qty);
+  else if (at != null) S.cart.splice(at, 0, { ...it, key }); else S.cart.push({ ...it, key });
 }
 const cartSubtotal = () => r2(S.cart.reduce((a, c) => a + c.unitPrice * c.qty, 0));
-const cartPayload = () => S.cart.map(c => ({ itemId: c.itemId, option: c.option, sweet: c.sweet, note: c.note, qty: c.qty }));
-function changeQty(i, d) { S.cart[i].qty += d; if (S.cart[i].qty <= 0) S.cart.splice(i, 1); MODE === 'customer' ? renderCustCartModal() : renderCart(); }
+const cartPayload = () => S.cart.map(c => ({ itemId: c.itemId, option: c.option, addons: (c.addons || []).map(a => a.name), sweet: c.sweet, note: c.note, qty: c.qty }));
+function changeQty(i, d) { S.cart[i].qty += d; if (S.cart[i].qty <= 0) S.cart.splice(i, 1); refreshCartViews(); }
+function editCartItem(i) { const c = S.cart[i]; if (c) openItemModal(c.itemId, refreshCartViews, { ...c, cartIndex: i }); }
+function refreshCartViews() { if (MODE === 'customer') renderCustCartModal(); else { renderCart(); renderPosGrid(); } }
 function cartItemsHtml() {
-  return S.cart.map((c, i) => '<div class="cart-item"><div class="meta"><div><strong>' + esc(c.name) + '</strong></div>' +
-    '<div class="sub">' + [c.option, c.sweet, c.note].filter(Boolean).map(esc).join(' · ') + '</div><div class="small">฿' + money(c.unitPrice) + '</div></div>' +
-    '<div class="right"><div class="qty"><button onclick="changeQty(' + i + ',-1)">' + ic('minus') + '</button><strong>' + c.qty + '</strong><button onclick="changeQty(' + i + ',1)">' + ic('plus') + '</button></div>' +
-    '<div style="margin-top:4px;font-weight:600">฿' + money(c.unitPrice * c.qty) + '</div></div></div>').join('');
+  return S.cart.map((c, i) => '<div class="cart-item">' +
+    '<div class="meta" onclick="editCartItem(' + i + ')" title="แตะเพื่อแก้ไข"><div class="ci-name">' + esc(c.name) + (c.option ? ' <span class="' + optClass(c.option) + ' mini-pill">' + esc(c.option) + '</span>' : '') + '</div>' +
+    ((c.addons || []).length ? '<div class="sub addon">+ ' + c.addons.map(a => esc(a.name)).join(' + ') + '</div>' : '') +
+    ([c.sweet, c.note].filter(Boolean).length ? '<div class="sub">' + [c.sweet, c.note].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
+    '<div class="sub">฿' + money(c.unitPrice) + ' / แก้ว</div></div>' +
+    '<div class="right"><div class="qty"><button onclick="changeQty(' + i + ',-1)">' + ic(c.qty === 1 ? 'trash' : 'minus') + '</button><strong>' + c.qty + '</strong><button onclick="changeQty(' + i + ',1)">' + ic('plus') + '</button></div>' +
+    '<div class="ci-total">฿' + money(c.unitPrice * c.qty) + '</div></div></div>').join('');
 }
+const lineDetail = it => [(it.addons || []).length ? '+ ' + it.addons.map(a => a.name).join(' + ') : '', it.sweet, it.note].filter(Boolean);
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
 function buildOrder({ source, table = '', customer = '', note = '', discount = 0, pay = null }) {
-  const lines = priceLines(cartPayload(), menuMap());
+  const lines = priceLines(cartPayload(), menuMap(), { toppings: S.settings.toppings });
   const t = calcTotals(lines.reduce((a, l) => a + l.lineTotal, 0), discount, S.settings);
   const o = {
     dayKey: dayKey(), source, table: String(table).slice(0, 30), customer: String(customer).slice(0, 40), customerKey: customerKey(customer),
@@ -252,8 +323,8 @@ function showTab(t) {
 function renderPos() { renderCats($('#pos-cats'), renderPos); renderPosGrid(); renderCart(); }
 function renderPosGrid() {
   const list = filteredMenu($('#pos-search').value);
-  $('#pos-grid').innerHTML = list.length ? list.map(m => itemCard(m, true)).join('') : '<div class="empty">ไม่พบเมนู</div>';
-  $('#pos-grid').querySelectorAll('.card').forEach(c => c.onclick = () => openItemModal(c.dataset.id, renderCart));
+  $('#pos-grid').innerHTML = menuGridHtml(list, true);
+  bindCards($('#pos-grid'), () => { renderCart(); renderPosGrid(); }, true);
 }
 function renderCart() {
   $('#pos-cart').innerHTML = S.cart.length ? cartItemsHtml() : '<div class="empty">' + ic('cart') + '<br>แตะเมนูเพื่อเพิ่มรายการ</div>';
@@ -288,7 +359,7 @@ function repriced(o) {
   const mm = menuMap();
   const lines = o.items.map(it => {
     if (!mm[it.itemId]) return it;
-    try { return priceLines([it], mm, { requireAvailable: false })[0]; } catch (e) { return it; }
+    try { return priceLines([it], mm, { requireAvailable: false, toppings: S.settings.toppings })[0]; } catch (e) { return it; }
   });
   return { lines, subtotal: r2(lines.reduce((a, l) => a + l.lineTotal, 0)) };
 }
@@ -365,7 +436,7 @@ function receiptHtml(o) {
   const s = S.settings, vat = Number(s.vatPercent) || 0, vatAmt = vat ? r2(o.total * vat / (100 + vat)) : 0;
   const isBill = o.status === 'pending';
   const lines = (o.items || []).map(it => '<tr><td colspan="2">' + esc(it.name) + (it.option ? ' (' + esc(it.option) + ')' : '') + '</td></tr>' +
-    '<tr><td style="padding-left:8px">' + it.qty + ' x ' + money(it.unitPrice) + (it.sweet ? ' · ' + esc(it.sweet) : '') + (it.note ? '<br>* ' + esc(it.note) : '') + '</td><td class="right">' + money(it.lineTotal) + '</td></tr>').join('');
+    '<tr><td style="padding-left:8px">' + it.qty + ' x ' + money(it.unitPrice) + ((it.addons || []).length ? '<br>+ ' + it.addons.map(a => esc(a.name)).join(' + ') : '') + (it.sweet ? '<br>' + esc(it.sweet) : '') + (it.note ? '<br>* ' + esc(it.note) : '') + '</td><td class="right">' + money(it.lineTotal) + '</td></tr>').join('');
   let qr = '';
   if (isBill) { const q = payQr(o.total); if (q && q.src) qr = '<hr><div class="c">สแกนจ่าย · ' + esc(q.label) + '</div><img class="qr" src="' + q.src + '">' + (q.note ? '<div class="c">' + esc(q.note) + ' ฿' + money(o.total) + '</div>' : ''); }
   return '<div class="receipt" style="width:' + (Number(s.paperWidth) === 58 ? '52mm' : '74mm') + '">' +
@@ -436,7 +507,7 @@ function renderOrders() {
     '<span class="small muted">' + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</span></div>' +
     '<span class="tag ' + o.status + '">' + STATUS_TH[o.status] + '</span></div>' +
     '<ul>' + o.items.map(it => '<li>' + esc(it.name) + (it.option ? ' <span class="muted">(' + esc(it.option) + ')</span>' : '') + ' ×' + it.qty +
-      (it.sweet || it.note ? '<div class="small muted">' + [it.sweet, it.note].filter(Boolean).map(esc).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul>' +
+      (lineDetail(it).length ? '<div class="small muted">' + lineDetail(it).map(esc).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul>' +
     (o.note ? '<div class="small muted">หมายเหตุ: ' + esc(o.note) + '</div>' : '') +
     '<div class="row"><strong class="grow">฿' + money(o.total) + '</strong>' + (o.paymentMethod ? '<span class="small muted">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '</div>' +
     '<div class="acts">' +
@@ -463,56 +534,114 @@ function beep() {
  *  STAFF: MENU ADMIN
  * ========================================================= */
 function renderMenuTable() {
-  $('#menu-table').innerHTML = S.menu.length ? S.menu.map(m =>
-    '<tr><td>' + (m.image ? '<img class="thumb" src="' + esc(m.image) + '" referrerpolicy="no-referrer">' : '<div class="thumb">' + ic('cup') + '</div>') + '</td>' +
-    '<td><strong>' + esc(m.name) + '</strong></td><td>' + esc(m.category) + '</td><td class="right num">฿' + money(m.price) + '</td>' +
-    '<td class="small">' + (m.optionList || []).map(o => esc(o.name) + (o.add ? ' +' + o.add : '')).join(', ') + '</td>' +
-    '<td><label class="switch" style="margin:0"><input type="checkbox" ' + (m.available !== false ? 'checked' : '') + ' onchange="toggleAvail(\'' + esc(m.id) + '\',this.checked)"> ' + (m.available !== false ? 'ขาย' : 'หมด') + '</label></td>' +
-    '<td class="right" style="white-space:nowrap"><button class="btn-ghost btn-icon" title="แก้ไข" onclick="openMenuForm(\'' + esc(m.id) + '\')">' + ic('edit') + '</button> <button class="btn-ghost btn-icon" title="ลบ" onclick="delMenu(\'' + esc(m.id) + '\')">' + ic('trash') + '</button></td></tr>'
-  ).join('') : '<tr><td colspan="7" class="empty">ยังไม่มีเมนู</td></tr>';
+  const cats = [...new Set(S.menu.map(m => m.category))];
+  $('#menu-table').innerHTML = S.menu.length ? cats.map(c => '<tr class="grp"><td colspan="7">' + esc(c) + ' <span class="muted small">' + S.menu.filter(m => m.category === c).length + ' เมนู</span></td></tr>' +
+    S.menu.filter(m => m.category === c).map(m => {
+      const ops = optionPrices(m);
+      return '<tr' + (m.available === false ? ' class="dim"' : '') + '><td>' + thumbHtml(m) + '</td>' +
+        '<td><strong>' + esc(m.name) + '</strong></td><td class="small muted">' + esc(m.category) + '</td>' +
+        '<td><div class="pills static">' + (ops.length ? ops.map(o => '<span class="' + optClass(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></span>').join('') : '<span class="t-pill other"><b>฿' + fmtPrice(m.price) + '</b></span>') + '</div></td>' +
+        '<td class="small">' + (toppingsOf(m).map(t => esc(t.name)).join(', ') || '<span class="muted">—</span>') + '</td>' +
+        '<td><label class="toggle"><input type="checkbox" ' + (m.available !== false ? 'checked' : '') + ' onchange="toggleAvail(\'' + esc(m.id) + '\',this.checked)"><span></span>' + (m.available !== false ? 'ขาย' : 'หมด') + '</label></td>' +
+        '<td class="right" style="white-space:nowrap"><button class="btn-ghost btn-icon" title="แก้ไข" onclick="openMenuForm(\'' + esc(m.id) + '\')">' + ic('edit') + '</button> <button class="btn-ghost btn-icon" title="ลบ" onclick="delMenu(\'' + esc(m.id) + '\')">' + ic('trash') + '</button></td></tr>';
+    }).join('')).join('')
+    : '<tr><td colspan="7" class="empty">ยังไม่มีเมนู · กด "นำเข้าเมนูจากป้ายร้าน" เพื่อใส่เมนู Dee Alert ทั้งหมด</td></tr>';
 }
-const cleanMenu = m => ({ id: m.id, name: m.name, category: m.category, price: Number(m.price) || 0, options: m.options || '', image: m.image || '', available: m.available !== false, sort: Number(m.sort) || 0 });
+const cleanMenu = m => ({ id: m.id, name: m.name, category: m.category, price: Number(m.price) || 0, options: m.options || '', addons: m.addons == null ? null : m.addons, image: m.image || '', available: m.available !== false, sort: Number(m.sort) || 0 });
 async function toggleAvail(id, on) { const m = S.menu.find(x => x.id === id); if (m) await run(() => store.saveMenuItem({ ...cleanMenu(m), available: on })); }
 async function delMenu(id) {
   const m = S.menu.find(x => x.id === id);
   if (!confirm('ลบเมนู "' + (m ? m.name : '') + '" ?')) return;
   await run(() => store.deleteMenuItem(id));
 }
-function openMenuForm(id) {
-  const m = S.menu.find(x => x.id === id) || { name: '', category: '', price: '', options: '', image: '', available: true, sort: S.menu.length + 1 };
-  let image = m.image || '';
-  const bg = modal(head(id ? 'แก้ไขเมนู' : 'เพิ่มเมนูใหม่') +
-    '<div class="row" style="align-items:flex-start;gap:16px">' +
-      '<div style="width:132px;flex:0 0 132px"><div id="mf-prev" class="thumb" style="width:132px;height:132px;margin-top:12px;border-radius:14px;overflow:hidden"></div>' +
-      '<label class="upload-btn">' + ic('upload') + ' อัปโหลดรูป<input type="file" accept="image/*" id="mf-file" class="hidden"></label>' +
-      '<button class="btn-ghost small" id="mf-rmimg" style="width:100%;margin-top:4px">ลบรูป</button></div>' +
-      '<div class="grow"><label>ชื่อเมนู *</label><input id="mf-name" value="' + esc(m.name) + '">' +
-      '<label>หมวดหมู่</label><input id="mf-cat" list="mf-cats" value="' + esc(m.category) + '" placeholder="เช่น กาแฟ"><datalist id="mf-cats">' + categories().slice(1).map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
-      '<label>ราคา (บาท) *</label><input id="mf-price" type="number" min="0" step="0.5" value="' + esc(m.price) + '"></div></div>' +
-    '<label>ตัวเลือก + ราคาเพิ่ม (คั่นด้วย , )</label><input id="mf-opts" value="' + esc(m.options) + '" placeholder="ร้อน:0, เย็น:10, ปั่น:20">' +
-    '<div class="small muted" style="margin-top:4px">ใช้คำว่า ร้อน / เย็น / ปั่น เพื่อให้ระบบวิเคราะห์ความนิยมได้</div>' +
-    '<label>หรือวางลิงก์รูปภาพ (URL)</label><input id="mf-img" value="' + (image.startsWith('data:') ? '' : esc(image)) + '" placeholder="https://...">' +
-    '<div class="row"><div class="grow"><label>ลำดับการแสดง</label><input id="mf-sort" type="number" value="' + esc(m.sort) + '"></div>' +
-    '<div class="grow"><label>สถานะ</label><label class="switch"><input type="checkbox" id="mf-av" ' + (m.available !== false ? 'checked' : '') + '> เปิดขาย</label></div></div>' +
-    '<button class="btn-primary btn-lg" style="width:100%;margin-top:16px" id="mf-save">บันทึก</button>', { sticky: true });
-  const prev = () => { bg.querySelector('#mf-prev').innerHTML = image ? '<img src="' + esc(image) + '" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover">' : ic('cup'); };
-  bg.querySelector('#mf-img').oninput = e => { image = e.target.value.trim(); prev(); };
-  bg.querySelector('#mf-rmimg').onclick = () => { image = ''; bg.querySelector('#mf-img').value = ''; prev(); };
-  bg.querySelector('#mf-file').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try { image = await run(() => resizeImage(f, 480, 'image/webp', 0.8)); bg.querySelector('#mf-img').value = ''; prev(); } catch (err) {}
+/** นำเข้าเมนูตามป้ายร้าน Dee Alert */
+function importShopMenu() {
+  const items = sampleMenuItems();
+  const exists = new Set(S.menu.map(m => m.name));
+  const fresh = items.filter(m => !exists.has(m.name));
+  const bg = modal(head('นำเข้าเมนูจากป้ายร้าน', items.length + ' เมนู · กาแฟสด / เมนูนม / โซดา + ท็อปปิ้ง') +
+    '<div class="import-prev">' + [...new Set(items.map(m => m.category))].map(c => '<div><b>' + esc(c) + '</b><div class="small muted">' +
+      items.filter(m => m.category === c).map(m => esc(m.name) + ' ' + optionPrices(m).map(o => fmtPrice(o.price)).join('/')).join(' · ') + '</div></div>').join('') +
+      '<div><b>ท็อปปิ้ง</b><div class="small muted">' + esc(SHOP_TOPPINGS.replace(/:/g, ' +')) + '</div></div></div>' +
+    '<div class="row" style="margin-top:16px;flex-wrap:wrap">' +
+      '<button class="grow" id="imp-add"' + (fresh.length ? '' : ' disabled') + '>เพิ่มเฉพาะเมนูที่ยังไม่มี (' + fresh.length + ')</button>' +
+      '<button class="btn-primary grow" id="imp-replace">แทนที่เมนูทั้งหมด</button></div>', { width: 560 });
+  const go = async replace => {
+    if (replace && S.menu.length && !confirm('ลบเมนูเดิม ' + S.menu.length + ' รายการ แล้วใส่เมนูจากป้ายร้าน?')) return;
+    await run(async () => {
+      if (replace) for (const m of S.menu) await store.deleteMenuItem(m.id);
+      for (const m of (replace ? items : fresh)) await store.saveMenuItem(m);
+      if (!S.settings.toppings || replace) await store.saveSettings({ toppings: SHOP_TOPPINGS });
+    });
+    closeModal(bg); toast('นำเข้าเมนูเรียบร้อย');
   };
-  bg.querySelector('#mf-save').onclick = async () => {
-    const item = { id: id || '', name: bg.querySelector('#mf-name').value.trim(), category: bg.querySelector('#mf-cat').value.trim() || 'อื่นๆ',
-      price: Number(bg.querySelector('#mf-price').value), options: bg.querySelector('#mf-opts').value.trim(), image,
-      available: bg.querySelector('#mf-av').checked, sort: Number(bg.querySelector('#mf-sort').value) || 0 };
-    if (!item.name) return toast('กรุณาใส่ชื่อเมนู', true);
-    if (bg.querySelector('#mf-price').value === '' || !(item.price >= 0)) return toast('กรุณาใส่ราคา', true);
-    if (!id) delete item.id;
+  bg.querySelector('#imp-add').onclick = () => go(false);
+  bg.querySelector('#imp-replace').onclick = () => go(true);
+}
+const TEMPS_FORM = ['ร้อน', 'เย็น', 'ปั่น'];
+function openMenuForm(id) {
+  const m = S.menu.find(x => x.id === id) || { name: '', category: S.cat !== 'ทั้งหมด' ? S.cat : '', price: '', options: '', image: '', available: true, sort: S.menu.length + 1, addons: null };
+  let image = m.image || '';
+  const ops = optionPrices(m);
+  const extra = ops.filter(o => !TEMPS_FORM.includes(o.name));
+  const allTops = parseOptions(S.settings.toppings);
+  const curTops = new Set(toppingsOf(m).map(t => t.name));
+  const bg = modal(head(id ? 'แก้ไขเมนู' : 'เพิ่มเมนูใหม่') +
+    '<div class="mf-top"><div class="mf-img"><div id="mf-prev" class="mf-prev"></div>' +
+      '<label class="upload-btn">' + ic('upload') + ' อัปโหลดรูป<input type="file" accept="image/*" id="mf-file" class="hidden"></label>' +
+      '<button class="btn-ghost small" id="mf-rmimg" style="width:100%">ใช้ภาพวาด</button></div>' +
+      '<div class="grow"><label>ชื่อเมนู *</label><input id="mf-name" value="' + esc(m.name) + '" placeholder="เช่น ลาเต้">' +
+      '<label>หมวดหมู่</label><div class="cat-pick" id="mf-catpick">' + categories().slice(1).map(c => '<span class="chip" data-c="' + esc(c) + '">' + esc(c) + '</span>').join('') + '</div>' +
+      '<input id="mf-cat" value="' + esc(m.category) + '" placeholder="หรือพิมพ์หมวดใหม่" style="margin-top:6px"></div></div>' +
+    '<div class="im-lbl" style="margin-top:16px">ราคา <span class="muted">(ติ๊กแบบที่ขาย แล้วใส่ราคาต่อแก้ว)</span></div>' +
+    '<div class="price-rows">' + TEMPS_FORM.map(t => { const o = ops.find(x => x.name === t);
+      return '<label class="price-row ' + TEMP_CLASS[t] + '"><input type="checkbox" data-t="' + t + '"' + (o ? ' checked' : '') + '><span class="pn">' + t + '</span><span class="baht">฿</span><input type="number" min="0" step="1" data-p="' + t + '" value="' + (o ? o.price : '') + '" placeholder="ราคา"></label>'; }).join('') +
+      '<label class="price-row other" id="mf-single-row"><span class="pn">ราคาเดียว</span><span class="baht">฿</span><input type="number" min="0" step="1" id="mf-price" value="' + (ops.length ? '' : esc(m.price)) + '" placeholder="สำหรับเมนูที่ไม่มีร้อน/เย็น"></label>' +
+    '</div>' +
+    '<details class="adv"' + (extra.length ? ' open' : '') + '><summary>ตัวเลือกอื่น (ขั้นสูง)</summary><input id="mf-extra" value="' + esc(extra.map(o => o.name + ':' + o.price).join(', ')) + '" placeholder="เช่น แก้วใหญ่:60, แก้วเล็ก:45 (ราคาต่อแก้ว)"></details>' +
+    (allTops.length ? '<div class="im-lbl" style="margin-top:14px">ท็อปปิ้งที่เลือกได้</div><div class="tops compact" id="mf-tops">' + allTops.map(t => '<button type="button" data-v="' + esc(t.name) + '" class="' + (curTops.has(t.name) ? 'active' : '') + '"><span class="tick">' + ic('check') + '</span><span class="grow">' + esc(t.name) + '</span><b>+฿' + fmtPrice(t.add) + '</b></button>').join('') + '</div>' : '') +
+    '<div class="row" style="margin-top:14px"><label class="toggle"><input type="checkbox" id="mf-av"' + (m.available !== false ? ' checked' : '') + '><span></span>เปิดขาย</label><span class="grow"></span>' +
+      '<span class="small muted">ลำดับ</span><input id="mf-sort" type="number" value="' + esc(m.sort) + '" style="width:80px"></div>' +
+    '<button class="btn-primary btn-lg" style="width:100%;margin-top:16px" id="mf-save">บันทึก</button>', { sticky: true, width: 560 });
+  const $m = s => bg.querySelector(s);
+  const draft = () => ({ name: $m('#mf-name').value || 'เมนู', category: $m('#mf-cat').value, options: TEMPS_FORM.filter(t => $m('[data-t="' + t + '"]').checked).join(',') });
+  const prev = () => { $m('#mf-prev').innerHTML = image ? '<img src="' + esc(image) + '" referrerpolicy="no-referrer">' : drinkArt(draft()); $m('#mf-prev').style.background = image ? 'var(--cream)' : artBg(draft()); };
+  const sync = () => {
+    const any = TEMPS_FORM.some(t => $m('[data-t="' + t + '"]').checked) || $m('#mf-extra').value.trim();
+    $m('#mf-single-row').classList.toggle('hidden', !!any);
+    TEMPS_FORM.forEach(t => { const on = $m('[data-t="' + t + '"]').checked; $m('[data-p="' + t + '"]').disabled = !on; $m('[data-t="' + t + '"]').closest('.price-row').classList.toggle('on', on); });
+    $$('#mf-catpick .chip').forEach(c => c.classList.toggle('active', c.dataset.c === $m('#mf-cat').value.trim()));
+    prev();
+  };
+  bg.querySelectorAll('[data-t]').forEach(cb => cb.onchange = () => { if (cb.checked && !$m('[data-p="' + cb.dataset.t + '"]').value) { const first = TEMPS_FORM.map(t => $m('[data-p="' + t + '"]').value).find(Boolean); $m('[data-p="' + cb.dataset.t + '"]').value = first || ''; } sync(); });
+  $$('#mf-catpick .chip').forEach(c => c.onclick = () => { $m('#mf-cat').value = c.dataset.c; sync(); });
+  bg.querySelectorAll('#mf-tops button').forEach(b => b.onclick = () => b.classList.toggle('active'));
+  ['#mf-name', '#mf-cat', '#mf-extra'].forEach(s => $m(s).addEventListener('input', sync));
+  $m('#mf-rmimg').onclick = () => { image = ''; prev(); };
+  $m('#mf-file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { image = await run(() => resizeImage(f, 480, 'image/webp', 0.8)); prev(); } catch (err) {} };
+  $m('#mf-save').onclick = async () => {
+    const name = $m('#mf-name').value.trim();
+    if (!name) return toast('กรุณาใส่ชื่อเมนู', true);
+    // แปลงราคาต่อแก้ว → ราคาฐาน + ส่วนเพิ่ม
+    const rows = TEMPS_FORM.filter(t => $m('[data-t="' + t + '"]').checked).map(t => ({ name: t, price: Number($m('[data-p="' + t + '"]').value) }));
+    parseOptions($m('#mf-extra').value).forEach(o => rows.push({ name: o.name, price: o.add }));
+    let price, options = '';
+    if (rows.length) {
+      if (rows.some(r => !(r.price > 0))) return toast('ใส่ราคาให้ครบทุกแบบที่ติ๊ก', true);
+      price = Math.min(...rows.map(r => r.price));
+      options = rows.map(r => r.name + ':' + r2(r.price - price)).join(', ');
+    } else {
+      price = Number($m('#mf-price').value);
+      if ($m('#mf-price').value === '' || !(price >= 0)) return toast('กรุณาใส่ราคา', true);
+    }
+    const item = { name, category: $m('#mf-cat').value.trim() || 'อื่นๆ', price, options, image,
+      addons: allTops.length ? [...bg.querySelectorAll('#mf-tops button.active')].map(b => b.dataset.v).join(', ') : (m.addons == null ? null : m.addons),
+      available: $m('#mf-av').checked, sort: Number($m('#mf-sort').value) || 0 };
+    if (id) item.id = id;
     await run(() => store.saveMenuItem(item));
     closeModal(bg); toast('บันทึกเมนูแล้ว');
   };
-  prev();
+  sync();
 }
 /** ย่อรูปเป็น data URL (เก็บใน Firestore ได้โดยไม่ต้องใช้ Firebase Storage) */
 function resizeImage(file, max, type = 'image/webp', q = 0.8) {
@@ -541,7 +670,7 @@ const SETTING_FIELDS = [
   ['promptpayId', 'PromptPay (เบอร์มือถือ / เลขบัตร ปชช.)'], ['promptpayName', 'ชื่อบัญชี PromptPay'],
   ['vatPercent', 'VAT % (ราคารวม VAT แล้ว, 0 = ไม่แสดง)', 'number'], ['servicePercent', 'Service charge %', 'number'],
   ['paperWidth', 'ขนาดกระดาษใบเสร็จ', 'select', { 58: '58 มม.', 80: '80 มม.' }], ['receiptFooter', 'ข้อความท้ายใบเสร็จ'],
-  ['sweetLevels', 'ระดับความหวาน (คั่นด้วย ,)'], ['logoUrl', 'ลิงก์โลโก้ (เว้นว่าง = โลโก้ Dee Alert)'],
+  ['sweetLevels', 'ระดับความหวาน (คั่นด้วย ,)'], ['toppings', 'ท็อปปิ้ง (ชื่อ:ราคา คั่นด้วย ,)'], ['logoUrl', 'ลิงก์โลโก้ (เว้นว่าง = โลโก้ Dee Alert)'],
   ['receiptLogo', 'โลโก้บนใบเสร็จ', 'select', { on: 'แสดง', off: 'ไม่แสดง' }]
 ];
 function renderSettings() {
@@ -771,10 +900,10 @@ function startCustomer() {
   if (last) trackOrder(last, true);
 }
 function renderCust() {
-  renderCats($('#c-cats'), renderCust);
+  renderCats($('#c-cats'), renderCust, true);
   const list = filteredMenu('', true);
-  $('#c-grid').innerHTML = list.length ? list.map(m => itemCard(m, false)).join('') : '<div class="empty">ยังไม่มีเมนู</div>';
-  $('#c-grid').querySelectorAll('.card').forEach(c => c.onclick = () => openItemModal(c.dataset.id, renderCustBar));
+  $('#c-grid').innerHTML = list.length ? menuGridHtml(list, false) : '<div class="empty">ยังไม่มีเมนู</div>';
+  bindCards($('#c-grid'), renderCust, false);
   renderCustBar();
 }
 function renderCustBar() {
@@ -844,7 +973,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu });
 hydrateIcons();
 
 (async function init() {

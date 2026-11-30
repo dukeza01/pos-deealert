@@ -330,3 +330,127 @@ body.customer .demo-flag{bottom:auto;top:76px}
   .payqr-prev{width:100%}
 }
 table.list .right,table.list th.right{text-align:right}
+
+/* ================================================================
+ *  v3 — เมนู Dee Alert: การ์ด, ปุ่มราคา ร้อน/เย็น, ท็อปปิ้ง
+ * ================================================================ */
+:root{
+  --hot-bg:#fdefe6; --hot-ink:#b4501d; --hot-line:#f6cdb3;
+  --iced-bg:#e9f2fd; --iced-ink:#1d5fae; --iced-line:#c3dbf6;
+  --blend-bg:#e2f6f0; --blend-ink:#087a62; --blend-line:#b4e6d8;
+}
+.menu-area .grid{grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:14px}
+.cat-sec{margin-bottom:26px}
+.cat-h{display:flex;align-items:baseline;gap:10px;margin:0 0 12px}
+.cat-h h3{margin:0;font-size:18px;color:var(--brand)}
+.cat-h::after{content:'';flex:1;height:1px;background:var(--line);transform:translateY(-4px)}
+
+/* การ์ดเมนู */
+.card{display:flex;flex-direction:column;border-radius:18px}
+.card .img{aspect-ratio:4/3;position:relative;overflow:hidden}
+.card .img svg.art{width:100%;height:100%;display:block;transition:transform .25s}
+.card:hover .img svg.art{transform:scale(1.05)}
+.card .info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card .name{font-size:15.5px;font-weight:600;line-height:1.3}
+.incart{position:absolute;top:8px;right:8px;min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:var(--brand);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(11,44,95,.3)}
+.card.bump{animation:bump .35s}
+@keyframes bump{40%{transform:scale(.96)}100%{transform:scale(1)}}
+.card.off::after{z-index:2}
+
+/* ปุ่มราคา ร้อน / เย็น / ปั่น */
+.pills{display:flex;gap:6px;margin-top:auto}
+.t-pill{flex:1;display:flex;flex-direction:column;align-items:center;gap:0;padding:6px 4px;border-radius:12px;border:1px solid transparent;font-size:12px;line-height:1.25;min-height:46px;justify-content:center}
+.t-pill b{font-size:16px;font-weight:700}
+.t-pill.hot{background:var(--hot-bg);color:var(--hot-ink);border-color:var(--hot-line)}
+.t-pill.iced{background:var(--iced-bg);color:var(--iced-ink);border-color:var(--iced-line)}
+.t-pill.blended{background:var(--blend-bg);color:var(--blend-ink);border-color:var(--blend-line)}
+.t-pill.other{background:var(--brand-soft);color:var(--brand);border-color:#d5deec}
+button.t-pill:hover{filter:brightness(.97);border-color:currentColor}
+.pills.static{margin:0;max-width:190px}
+.pills.static .t-pill{min-height:0;padding:3px 6px;flex-direction:row;gap:6px;font-size:12px}
+.pills.static .t-pill b{font-size:13px}
+.mini-pill{display:inline-flex;flex-direction:row;min-height:0;padding:1px 8px;font-size:11.5px;border-radius:999px;vertical-align:2px;flex:0 0 auto;font-weight:500}
+
+/* หน้าต่างเลือกเมนู */
+.item-modal{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.im-head{display:flex;gap:14px;align-items:center;padding:18px 18px 10px}
+.im-art{width:84px;height:84px;border-radius:18px;flex:0 0 84px;overflow:hidden;object-fit:cover}
+.im-art svg{width:100%;height:100%}
+.im-head h3{font-size:20px;margin:0}
+.im-from{color:var(--brand);font-weight:600;margin-top:2px}
+.item-modal > .im-sec{padding:6px 18px}
+.im-lbl{font-size:13px;color:var(--muted);margin:6px 0 8px;font-weight:500}
+.seg-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
+.t-pill.big{min-height:58px;font-size:14px;border-width:2px;opacity:.75}
+.t-pill.big b{font-size:18px}
+.t-pill.big.active{opacity:1;box-shadow:0 0 0 2px currentColor inset}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{padding:8px 12px;border-radius:999px;font-weight:400}
+.seg button.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.tops button{justify-content:flex-start;gap:10px;padding:11px 12px;font-weight:500}
+.tops .tick{width:20px;height:20px;border-radius:6px;border:1.5px solid #cfc7ba;display:flex;align-items:center;justify-content:center;color:transparent}
+.tops .tick svg{width:14px;height:14px;stroke-width:3}
+.tops button.active{border-color:var(--brand);background:var(--brand-soft)}
+.tops button.active .tick{background:var(--brand);border-color:var(--brand);color:#fff}
+.tops b{color:var(--brand)}
+.tops.compact{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.im-foot{display:flex;gap:12px;align-items:center;padding:14px 18px 18px;margin-top:6px;border-top:1px solid var(--line);background:#fffdf9;position:sticky;bottom:0}
+#im-add{justify-content:space-between}
+.qty.big button{width:40px;height:40px}
+.qty.big strong{min-width:30px;font-size:18px}
+
+/* ตะกร้า */
+.cart-item .meta{cursor:pointer;border-radius:8px}
+.cart-item .meta:hover .ci-name{color:var(--brand)}
+.ci-name{font-weight:600}
+.cart-item .sub.addon{color:var(--brand)}
+.ci-total{margin-top:6px;font-weight:600;text-align:right}
+
+/* ตารางเมนู (หลังร้าน) */
+table.list tr.grp td{background:var(--cream);font-weight:600;color:var(--brand);padding:8px 10px}
+table.list tr.dim td{opacity:.5}
+.art-thumb{overflow:hidden;padding:0}
+.art-thumb svg{width:100%;height:100%}
+.toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;margin:0;color:var(--ink);font-size:13px}
+.toggle input{display:none}
+.toggle span{width:36px;height:20px;border-radius:10px;background:#d9d3c8;position:relative;transition:.2s;flex:0 0 36px}
+.toggle span::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.toggle input:checked + span{background:var(--ok)}
+.toggle input:checked + span::after{left:18px}
+.import-prev{display:grid;gap:12px;background:var(--cream);border-radius:14px;padding:14px;max-height:46vh;overflow:auto}
+
+/* ฟอร์มเมนู */
+.mf-top{display:flex;gap:16px;align-items:flex-start}
+.mf-img{width:136px;flex:0 0 136px}
+.mf-prev{width:136px;height:136px;border-radius:18px;overflow:hidden;margin-top:12px}
+.mf-prev img,.mf-prev svg{width:100%;height:100%;object-fit:cover;display:block}
+.cat-pick{display:flex;flex-wrap:wrap;gap:6px}
+.cat-pick .chip{padding:4px 12px;font-size:13px}
+.price-rows{display:grid;gap:8px}
+.price-row{display:flex;align-items:center;gap:10px;margin:0;padding:6px 10px 6px 12px;border:1px solid var(--line);border-radius:12px;color:var(--ink);font-size:15px;cursor:pointer}
+.price-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--brand)}
+.price-row .pn{font-weight:600;width:80px}
+.price-row .baht{color:var(--muted);margin-left:auto}
+.price-row input[type=number]{width:120px;text-align:right;padding:8px 10px}
+.price-row input[type=number]:disabled{background:transparent;border-color:transparent;color:transparent}
+.price-row.on.hot{background:var(--hot-bg);border-color:var(--hot-line)} .price-row.on.hot .pn{color:var(--hot-ink)}
+.price-row.on.iced{background:var(--iced-bg);border-color:var(--iced-line)} .price-row.on.iced .pn{color:var(--iced-ink)}
+.price-row.on.blended{background:var(--blend-bg);border-color:var(--blend-line)} .price-row.on.blended .pn{color:var(--blend-ink)}
+.price-row.other{background:var(--brand-soft)}
+.adv{margin-top:10px;font-size:14px}
+.adv summary{cursor:pointer;color:var(--muted);margin-bottom:6px}
+
+/* ลูกค้า: ปุ่มใหญ่ขึ้นบนมือถือ */
+body.customer .menu-area .grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+@media (max-width:860px){
+  .menu-area .grid{grid-template-columns:repeat(2,1fr);gap:10px}
+  .card .name{font-size:14.5px}
+  .t-pill b{font-size:15px}
+  .mf-top{flex-direction:column}
+  .mf-img{width:100%;flex:auto;display:flex;gap:10px;align-items:flex-end}
+  .mf-prev{width:96px;height:96px;flex:0 0 96px}
+  .item-modal{max-height:94vh}
+}
+.tops .grow{text-align:left}
+body.customer .demo-flag{top:auto;bottom:88px}

@@ -37,11 +37,23 @@ export function calcTotals(subtotal, discount, settings = {}) {
   return { subtotal: r2(subtotal), discount: r2(d), service, total: r2(subtotal - d + service) };
 }
 
+/** ท็อปปิ้งที่เมนูนี้เลือกได้ (m.addons: ชื่อคั่นด้วย , · ไม่กำหนด = ได้ทุกอย่าง · '' = ไม่มี) */
+export function allowedToppings(m, toppings) {
+  const all = parseOptions(toppings);
+  if (m.addons == null) return all;
+  const ok = String(m.addons).split(',').map(x => x.trim()).filter(Boolean);
+  return all.filter(t => ok.includes(t.name));
+}
+
+/** ราคาต่อแก้วของแต่ละตัวเลือก → [{name, add, price}] */
+export const optionPrices = m => parseOptions(m.options).map(o => ({ ...o, price: r2(Number(m.price) + o.add) }));
+
 /**
  * คำนวณรายการจากเมนูปัจจุบัน (ราคาจริงจากฐานข้อมูล ไม่ใช้ราคาที่ส่งมา)
- * items: [{itemId, option, sweet, note, qty}]  menuMap: {id: menuItem}
+ * items: [{itemId, option, addons:[ชื่อท็อปปิ้ง], sweet, note, qty}]  menuMap: {id: menuItem}
+ * opts.toppings: รายการท็อปปิ้งของร้าน "เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10"
  */
-export function priceLines(items, menuMap, { requireAvailable = true } = {}) {
+export function priceLines(items, menuMap, { requireAvailable = true, toppings = '' } = {}) {
   if (!Array.isArray(items) || !items.length) throw new Error('ยังไม่มีรายการสินค้า');
   if (items.length > 50) throw new Error('รายการมากเกินไป');
   return items.map(it => {
@@ -55,16 +67,24 @@ export function priceLines(items, menuMap, { requireAvailable = true } = {}) {
       if (!o) throw new Error('ตัวเลือกของ "' + m.name + '" ไม่ถูกต้อง');
       add = o.add; option = o.name;
     }
-    const unitPrice = r2(Number(m.price) + add);
+    const allowed = allowedToppings(m, toppings);
+    const addons = [...new Set((it.addons || []).map(a => typeof a === 'string' ? a : a && a.name))].filter(Boolean).map(name => {
+      const t = allowed.find(x => x.name === name);
+      if (!t) throw new Error('ท็อปปิ้ง "' + name + '" ใช้กับ "' + m.name + '" ไม่ได้');
+      return { name: t.name, price: t.add };
+    });
+    const addonTotal = r2(addons.reduce((a, x) => a + x.price, 0));
+    const unitPrice = r2(Number(m.price) + add + addonTotal);
     return {
-      itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option),
+      itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option), addons,
       sweet: String(it.sweet || '').slice(0, 30), note: String(it.note || '').slice(0, 100),
       qty, unitPrice, lineTotal: r2(unitPrice * qty)
     };
   });
 }
 
-export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + ' x' + l.qty).join(', ');
+const addonText = l => (l.addons && l.addons.length ? ' + ' + l.addons.map(a => a.name).join(' + ') : '');
+export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + addonText(l) + ' x' + l.qty).join(', ');
 
 /** คีย์ลูกค้า: เบอร์โทร (ตัวเลขล้วน) หรือชื่อ (ตัวเล็ก) */
 export function customerKey(s) {

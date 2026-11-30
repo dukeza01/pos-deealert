@@ -14,19 +14,37 @@ export const DEFAULT_SETTINGS = {
   promptpayId: '', promptpayName: '', vatPercent: '0', servicePercent: '0',
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
   sweetLevels: 'หวานปกติ,หวานน้อย,หวาน 50%,ไม่หวาน,หวานมาก',
+  toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
   logoUrl: '', receiptLogo: 'on',
   payQrMode: 'promptpay',   // promptpay | image-amount | image
   payQrImage: '', payQrPayload: '', payQrLabel: ''
 };
 
+/** เมนูร้าน Dee Alert (ตามป้ายเมนู) — [ชื่อ, หมวด, ราคาฐาน, ตัวเลือก, ท็อปปิ้งที่เลือกได้] */
 export const SAMPLE_MENU = [
-  ['อเมริกาโน่', 'กาแฟ', 45, 'ร้อน:0, เย็น:10, ปั่น:20'], ['ลาเต้', 'กาแฟ', 55, 'ร้อน:0, เย็น:10, ปั่น:20'],
-  ['คาปูชิโน่', 'กาแฟ', 55, 'ร้อน:0, เย็น:10, ปั่น:20'], ['มอคค่า', 'กาแฟ', 60, 'ร้อน:0, เย็น:10, ปั่น:20'],
-  ['เอสเปรสโซ่', 'กาแฟ', 45, 'ร้อน:0, เย็น:10'], ['ชาไทย', 'ชา', 45, 'เย็น:0, ปั่น:10'],
-  ['ชาเขียวมัทฉะ', 'ชา', 60, 'ร้อน:0, เย็น:5, ปั่น:15'], ['โกโก้', 'นม & โกโก้', 50, 'ร้อน:0, เย็น:5, ปั่น:15'],
-  ['นมสดคาราเมล', 'นม & โกโก้', 50, 'เย็น:0, ปั่น:10'], ['อิตาเลียนโซดา', 'โซดา', 45, ''],
-  ['ครัวซองต์', 'เบเกอรี่', 65, ''], ['บราวนี่', 'เบเกอรี่', 55, '']
+  ['อเมริกาโน่', 'กาแฟสด', 35, 'ร้อน:0, เย็น:5', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['เอสเพรสโซ่', 'กาแฟสด', 35, 'ร้อน:0, เย็น:10', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['คาปูชิโน่', 'กาแฟสด', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['ลาเต้', 'กาแฟสด', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['มอคค่า', 'กาแฟสด', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['แมคเคียโต', 'กาแฟสด', 45, 'เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['นมสด', 'เมนูนม', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['นมสดน้ำผึ้ง', 'เมนูนม', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['ชาไทย', 'เมนูนม', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['ชาเขียวนม', 'เมนูนม', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['โกโก้', 'เมนูนม', 45, 'ร้อน:0, เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['นมชมพู', 'เมนูนม', 45, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['เพรียวมัทฉะ', 'เมนูนม', 60, 'เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['มัทฉะลาเต้', 'เมนูนม', 75, 'เย็น:0', 'เพิ่มช็อต, เพิ่มน้ำผึ้ง'],
+  ['แดงโซดา', 'โซดา', 35, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['แดงมะนาวโซดา', 'โซดา', 35, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['น้ำมะนาว', 'โซดา', 35, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['น้ำมะนาวโซดา', 'โซดา', 35, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['น้ำผึ้งมะนาว', 'โซดา', 40, 'เย็น:0', 'เพิ่มน้ำผึ้ง'],
+  ['น้ำผึ้งมะนาวโซดา', 'โซดา', 40, 'เย็น:0', 'เพิ่มน้ำผึ้ง']
 ];
+export const SHOP_TOPPINGS = 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10';
+export const sampleMenuItems = () => SAMPLE_MENU.map((r, i) => ({ name: r[0], category: r[1], price: r[2], options: r[3], addons: r[4], image: '', available: true, sort: i + 1 }));
 
 const fmtTs = ms => { if (!ms) return ''; const d = new Date(ms); return dayKey(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); };
 function normalizeOrder(id, o) {
@@ -129,10 +147,10 @@ function authErr(e) {
  *  DEMO (localStorage) — realtime ข้ามแท็บผ่าน storage event
  * ========================================================= */
 function createDemoStore() {
-  const KEY = 'deealert_demo_v2';
+  const KEY = 'deealert_demo_v3';
   const fresh = () => ({
     settings: { ...DEFAULT_SETTINGS, promptpayId: '0812345678', promptpayName: 'ร้าน ดีอะเลิร์ท', address: '123 ถ.สุขุมวิท กรุงเทพฯ', phone: '02-123-4567' },
-    menu: SAMPLE_MENU.map((r, i) => ({ id: 'M' + (i + 1), name: r[0], category: r[1], price: r[2], options: r[3], image: '', available: true, sort: i + 1 })),
+    menu: sampleMenuItems().map((m, i) => ({ id: 'M' + (i + 1), ...m })),
     orders: {}, counters: {}, user: null
   });
   let db;
@@ -154,7 +172,7 @@ function createDemoStore() {
     async signOut() { db.user = null; save(); },
     async saveSettings(p) { Object.assign(db.settings, p); save(); },
     async saveMenuItem(item) {
-      const it = { ...item, id: item.id || ('M' + Date.now()) }; delete it.optionList;
+      const it = { ...item, id: item.id || ('M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)) }; delete it.optionList;
       const i = db.menu.findIndex(m => m.id === it.id);
       i >= 0 ? db.menu[i] = it : db.menu.push(it); save(); return it.id;
     },
@@ -197,7 +215,7 @@ function seed(db, days) {
       const nItems = 1 + (rnd() < 0.3 ? 1 : 0) + (rnd() < 0.1 ? 2 : 0);
       const items = [];
       for (let j = 0; j < nItems; j++) {
-        const m = pick(menu, menu.map(x => /เบเกอรี่/.test(x.category) ? 1.2 : /ลาเต้|อเมริกาโน่|ชาไทย/.test(x.name) ? 4 : 2));
+        const m = pick(menu, menu.map(x => /เบเกอรี่/.test(x.category) ? 1.2 : /ลาเต้|อเมริกาโน่|ชาไทย|มัทฉะลาเต้/.test(x.name) ? 4 : /โซดา/.test(x.category) ? 1.5 : 2));
         const opts = parseOptions(m.options).map(o => o.name);
         let opt = '';
         if (opts.length) {
@@ -207,9 +225,12 @@ function seed(db, days) {
           const want = r < hotP ? 'ร้อน' : r < hotP + blendP ? 'ปั่น' : 'เย็น';
           opt = opts.includes(want) ? want : opts.includes('เย็น') ? 'เย็น' : opts[0];
         }
-        const add = (parseOptions(m.options).find(o => o.name === opt) || {}).add || 0;
+        const addons = [];
+        if (/ช็อต/.test(m.addons || '') && rnd() < 0.12) addons.push({ name: 'เพิ่มช็อต', price: 15 });
+        if (/น้ำผึ้ง/.test(m.addons || '') && rnd() < 0.06) addons.push({ name: 'เพิ่มน้ำผึ้ง', price: 10 });
+        const add = ((parseOptions(m.options).find(o => o.name === opt) || {}).add || 0) + addons.reduce((x, y) => x + y.price, 0);
         const qty = rnd() < 0.12 ? 2 : 1;
-        items.push({ itemId: m.id, name: m.name, category: m.category, option: opt, temp: tempOf(opt), sweet: '', note: '', qty, unitPrice: m.price + add, lineTotal: (m.price + add) * qty });
+        items.push({ itemId: m.id, name: m.name, category: m.category, option: opt, temp: tempOf(opt), addons, sweet: '', note: '', qty, unitPrice: m.price + add, lineTotal: (m.price + add) * qty });
       }
       const sub = items.reduce((a, x) => a + x.lineTotal, 0);
       const disc = rnd() < 0.05 ? 10 : 0;

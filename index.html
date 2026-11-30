@@ -44,7 +44,7 @@
       <div class="pos-menu">
         <div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div>
         <div class="cats" id="pos-cats"></div>
-        <div class="grid" id="pos-grid"></div>
+        <div id="pos-grid" class="menu-area"></div>
       </div>
       <aside class="pos-cart">
         <div class="cart-head">
@@ -80,11 +80,12 @@
     <!-- MENU ADMIN -->
     <section class="page hidden" id="page-menu">
       <div class="page-title"><h2 class="grow">เมนู</h2>
+        <button onclick="importShopMenu()"><i data-ic="upload"></i>นำเข้าเมนูจากป้ายร้าน</button>
         <button class="btn-primary" onclick="openMenuForm()"><i data-ic="plus"></i>เพิ่มเมนู</button>
       </div>
       <div class="panel" style="padding:4px 14px;overflow-x:auto">
         <table class="list">
-          <thead><tr><th>รูป</th><th>ชื่อเมนู</th><th>หมวด</th><th class="right">ราคา</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead>
+          <thead><tr><th></th><th>ชื่อเมนู</th><th>หมวด</th><th>ราคา</th><th>ท็อปปิ้ง</th><th>สถานะ</th><th></th></tr></thead>
           <tbody id="menu-table"></tbody>
         </table>
       </div>
@@ -175,7 +176,7 @@
   </header>
   <div class="cust-wrap" id="c-main">
     <div class="cats" id="c-cats"></div>
-    <div class="grid" id="c-grid"></div>
+    <div id="c-grid" class="menu-area"></div>
   </div>
   <div class="cust-bar hidden" id="c-bar">
     <button class="btn-primary btn-lg" onclick="openCustCart()"><span class="row" style="gap:8px"><i data-ic="cart"></i><span id="c-count">0</span> รายการ</span><span id="c-total">฿0</span></button>
