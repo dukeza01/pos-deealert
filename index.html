@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Dee Alert POS</title>
+<meta name="theme-color" content="#0b2c5f">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';document.head.appendChild(s)"></script>
+</head>
+<body>
+<!-- ================= STAFF APP ================= -->
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="shop-name">Cafe POS</span></div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="pos" class="active"><i data-ic="cart"></i><span class="lbl">ขาย</span></button>
+      <button data-tab="orders"><i data-ic="receipt"></i><span class="lbl">ออเดอร์</span> <span class="badge hidden" id="pending-badge">0</span></button>
+      <button data-tab="menu"><i data-ic="list"></i><span class="lbl">เมนู</span></button>
+      <button data-tab="report"><i data-ic="chart"></i><span class="lbl">รายงาน</span></button>
+      <button data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
+    </nav>
+    <button class="btn-ghost" onclick="logout()" title="ออกจากระบบ"><i data-ic="logout"></i></button>
+  </header>
+  <main>
+    <!-- POS -->
+    <section class="page" id="page-pos">
+      <div class="pos-menu">
+        <div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div>
+        <div class="cats" id="pos-cats"></div>
+        <div class="grid" id="pos-grid"></div>
+      </div>
+      <aside class="pos-cart">
+        <div class="cart-head">
+          <strong class="grow">รายการสั่ง</strong>
+          <input id="pos-table" placeholder="โต๊ะ / ชื่อ" style="width:120px;padding:7px 10px;font-size:14px">
+          <button class="btn-ghost btn-icon" onclick="clearCart()" title="ล้างรายการ"><i data-ic="trash"></i></button>
+        </div>
+        <div class="cart-list" id="pos-cart"></div>
+        <div class="cart-foot">
+          <div class="sumrow"><span>รวม</span><span id="pos-sub" class="num">0.00</span></div>
+          <div class="sumrow small hidden" id="pos-svc-row"><span>Service <span id="pos-svc-p"></span>%</span><span id="pos-svc" class="num">0.00</span></div>
+          <div class="sumrow total"><span>ยอดสุทธิ</span><span id="pos-total">฿0.00</span></div>
+          <div class="row" style="margin-top:14px">
+            <button onclick="holdOrder()" style="flex:0 0 auto" title="พักบิล"><i data-ic="pause"></i>พักบิล</button>
+            <button class="btn-primary btn-lg grow" id="btn-checkout" onclick="openPayNew()">ชำระเงิน</button>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ORDERS -->
+    <section class="page hidden" id="page-orders">
+      <div class="page-title"><h2>ออเดอร์</h2><span class="grow"></span>
+        <input type="date" id="ord-date" style="width:auto" onchange="loadOrders()">
+        <button class="btn-ghost btn-icon" onclick="loadOrders()" title="รีเฟรช"><i data-ic="refresh"></i></button>
+      </div>
+      <div class="toolbar" id="ord-filters"></div>
+      <div class="orders" id="ord-list"></div>
+    </section>
+
+    <!-- MENU ADMIN -->
+    <section class="page hidden" id="page-menu">
+      <div class="page-title"><h2 class="grow">เมนู</h2>
+        <button class="btn-primary" onclick="openMenuForm()"><i data-ic="plus"></i>เพิ่มเมนู</button>
+      </div>
+      <div class="panel" style="padding:4px 14px;overflow-x:auto">
+        <table class="list">
+          <thead><tr><th>รูป</th><th>ชื่อเมนู</th><th>หมวด</th><th class="right">ราคา</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead>
+          <tbody id="menu-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- REPORT -->
+    <section class="page hidden" id="page-report">
+      <div class="page-title"><h2 class="grow">รายงานยอดขาย</h2>
+        <span class="chip" onclick="setRange(0)">วันนี้</span>
+        <span class="chip" onclick="setRange(6)">7 วัน</span>
+        <span class="chip" onclick="setRange(29)">30 วัน</span>
+        <input type="date" id="rep-from" style="width:auto"><span class="muted">–</span><input type="date" id="rep-to" style="width:auto">
+        <button class="btn-primary" onclick="loadReport()">ดูรายงาน</button>
+      </div>
+      <div id="rep-body"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="page hidden" id="page-settings">
+      <div class="page-title"><h2>ตั้งค่า</h2></div>
+      <div class="panel">
+        <h3>ข้อมูลร้าน & ใบเสร็จ</h3>
+        <div class="form-grid" id="set-form"></div>
+        <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn-primary" onclick="saveSettingsForm()">บันทึกการตั้งค่า</button></div>
+      </div>
+      <div class="panel">
+        <h3>QR สั่งเครื่องดื่มประจำโต๊ะ</h3>
+        <p class="muted small" style="margin:0">ลูกค้าสแกนแล้วสั่งเองได้ ออเดอร์จะเข้าแท็บ "ออเดอร์" ในสถานะ <span class="tag pending">ค้างชำระ</span></p>
+        <div class="row" style="flex-wrap:wrap;align-items:flex-end">
+          <div><label>จำนวนโต๊ะ</label><input type="number" id="tbl-count" value="10" min="1" max="60" style="width:110px"></div>
+          <div class="grow"><label>ลิงก์หน้าสั่งของลูกค้า</label><input id="cust-url" readonly onclick="this.select()"></div>
+          <button class="btn-primary" onclick="printTableQrs()"><i data-ic="qr"></i>สร้าง & พิมพ์ QR โต๊ะ</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>อุปกรณ์นี้</h3>
+        <label class="switch"><input type="checkbox" id="auto-print" onchange="saveLocal('autoPrint',this.checked)"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
+        <label class="switch"><input type="checkbox" id="sound-on" onchange="saveLocal('sound',this.checked)"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ================= LOGIN ================= -->
+<div id="login" class="hidden">
+  <div class="login-box">
+    <img class="logo-img" data-logo alt="">
+    <h2 id="login-shop">Cafe POS</h2>
+    <div class="muted small">ใส่ PIN พนักงาน</div>
+    <div class="pin-dots" id="pin-dots"></div>
+    <div class="pinpad" id="pinpad"></div>
+  </div>
+</div>
+
+<!-- ================= CUSTOMER APP ================= -->
+<div id="cust" class="hidden">
+  <header class="top">
+    <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="c-shop">Cafe</span></div>
+    <div class="cust-table" id="c-table"></div>
+  </header>
+  <div class="cust-wrap" id="c-main">
+    <div class="cats" id="c-cats"></div>
+    <div class="grid" id="c-grid"></div>
+  </div>
+  <div class="cust-bar hidden" id="c-bar">
+    <button class="btn-primary btn-lg" onclick="openCustCart()"><span class="row" style="gap:8px"><i data-ic="cart"></i><span id="c-count">0</span> รายการ</span><span id="c-total">฿0</span></button>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="print-area"></div>
+
+<script src="config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
