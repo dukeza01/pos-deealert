@@ -87,13 +87,14 @@ async function createFirebaseStore(cfg, accounts) {
     onAuth(cb) {
       return au.onAuthStateChanged(auth, async u => {
         if (!u) return cb(null);
-        let isStaff = false, role = 'staff', name = '';
+        let isStaff = false, role = 'staff', name = '', reason = '';
         try {
           const s = await getDoc(doc(db, 'staff', u.uid));
           isStaff = s.exists();
           if (isStaff) { role = s.data().role === 'owner' ? 'owner' : 'staff'; name = s.data().name || ''; }
-        } catch (e) {}
-        cb({ uid: u.uid, email: u.email, isStaff, role, name });
+          else reason = 'missing';
+        } catch (e) { reason = /permission/i.test(e.code || e.message) ? 'denied' : 'error:' + (e.code || e.message); }
+        cb({ uid: u.uid, email: u.email, isStaff, role, name, reason, projectId: cfg.projectId });
       });
     },
     signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw).catch(e => { throw new Error(authErr(e)); }),

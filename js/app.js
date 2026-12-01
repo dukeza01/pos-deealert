@@ -320,6 +320,15 @@ $('#login-form').addEventListener('submit', async e => {
   try { await run(() => store.signIn($('#login-email').value.trim(), $('#login-pass').value)); $('#login-pass').value = ''; emailMode = false; }
   catch (err) {} finally { btn.disabled = false; }
 });
+/** อธิบายสาเหตุที่ยังเข้าไม่ได้ ให้แก้ตรงจุด */
+function showNoAccessReason(u) {
+  const why = u.reason === 'denied'
+    ? 'Firestore ไม่ยอมให้อ่านสิทธิ์ → ยังไม่ได้ <b>Publish Rules</b> ใหม่ (Firestore → Rules → วาง firestore.rules → Publish)'
+    : u.reason === 'missing'
+      ? 'ไม่พบเอกสาร <b>staff/' + esc(u.uid) + '</b> ในโปรเจกต์ <b>' + esc(u.projectId || '') + '</b> → ตรวจว่า Document ID ตรงกับด้านบนทุกตัวอักษร และอยู่ในฐานข้อมูล (default)'
+      : u.reason ? 'เกิดข้อผิดพลาด: ' + esc(u.reason) : '';
+  $('#no-access-why').innerHTML = (u.email ? 'บัญชี: <b>' + esc(u.email) + '</b><br>' : '') + why;
+}
 async function logout() { closeAllModals(); if (unsubOrders) { unsubOrders(); unsubOrders = null; } await store.signOut(); }
 let lastAuthKey = null;
 function onAuthChange(u) {
@@ -331,7 +340,7 @@ function onAuthChange(u) {
   document.body.classList.toggle('role-owner', !!u && u.role === 'owner');
   document.body.classList.toggle('role-staff', !!u && u.role !== 'owner');
   if (!u) return showLogin();
-  if (!u.isStaff) return showLogin(u.uid);
+  if (!u.isStaff) { showLogin(u.uid); showNoAccessReason(u); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#role-badge').textContent = isOwner() ? 'เจ้าของ' : 'ลูกน้อง';
   $('#role-badge').className = 'role-badge ' + (isOwner() ? 'owner' : 'staff');
