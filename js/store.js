@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   shopName: 'Dee Alert ดีอะเลิร์ท', address: '', phone: '', taxId: '',
   promptpayId: '', promptpayName: '', vatPercent: '0', servicePercent: '0',
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
-  sweetLevels: 'หวานปกติ,หวานน้อย,หวาน 50%,ไม่หวาน,หวานมาก',
+  sweetLevels: 'ไม่หวาน,หวานน้อย,หวาน 50%,หวานปกติ,หวานมาก',
   toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
   logoUrl: '', receiptLogo: 'on',
   payQrMode: 'promptpay',   // promptpay | image-amount | image

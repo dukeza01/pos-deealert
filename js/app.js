@@ -131,7 +131,28 @@ const TEMP_CLASS = { ร้อน: 'hot', เย็น: 'iced', ปั่น: 'b
 const optClass = name => 't-pill ' + (TEMP_CLASS[name] || 'other');
 const toppingsOf = m => allowedToppings(m, S.settings.toppings);
 const isDrinkMenu = m => !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake/i.test(m.category);
-const sweetList = () => String(S.settings.sweetLevels || '').split(',').map(s => s.trim()).filter(Boolean);
+/* ---- ระดับความหวาน: เรียงจากน้อยไปมาก + สีไล่ระดับ ---- */
+/** แปลงชื่อระดับเป็นค่า 0 (ไม่หวาน) – 4 (หวานมาก) */
+function sweetLevel(name) {
+  const s = String(name || '').toLowerCase();
+  if (/ไม่หวาน|ไม่ใส่น้ำตาล|no sugar|^0\s*%/.test(s)) return 0;
+  const pct = s.match(/(\d+)\s*%/);
+  if (pct) return Math.min(4, Number(pct[1]) / 100 * 3);
+  if (/น้อยมาก|นิดเดียว/.test(s)) return 0.6;
+  if (/น้อย|less|low/.test(s)) return 1;
+  if (/กลาง|ครึ่ง|half/.test(s)) return 1.5;
+  if (/ปกติ|normal|regular/.test(s)) return 3;
+  if (/มากพิเศษ|หวานจัด|extra/.test(s)) return 4.5;
+  if (/มาก|เพิ่ม|more/.test(s)) return 4;
+  return 2.5;
+}
+const sweetList = () => String(S.settings.sweetLevels || '').split(',').map(s => s.trim()).filter(Boolean)
+  .map((s, i) => ({ s, i, l: sweetLevel(s) })).sort((a, b) => a.l - b.l || a.i - b.i).map(x => x.s);
+/** ค่าเริ่มต้น = "หวานปกติ" (หรือระดับกลาง) */
+const defaultSweet = list => list.find(x => /ปกติ|normal/i.test(x)) || list[Math.floor((list.length - 1) / 2)] || '';
+const sweetCls = name => 'swl swl-' + Math.min(4, Math.max(0, Math.round(sweetLevel(name))));
+const sweetDots = name => { const n = Math.min(4, Math.max(0, Math.round(sweetLevel(name)))); return '<span class="sw-dots">' + [1, 2, 3, 4].map(i => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') + '</span>'; };
+const sweetChip = name => name ? '<span class="' + sweetCls(name) + ' sw-chip">' + esc(name) + '</span>' : '';
 /** สีประจำหมวด (ตามลำดับหมวดในเมนู) */
 const catIdx = c => Math.max(0, categories().slice(1).indexOf(c)) % 6;
 function categories() { const c = []; S.menu.forEach(m => { if (!c.includes(m.category)) c.push(m.category); }); return ['ทั้งหมด', ...c]; }
@@ -180,7 +201,7 @@ function bindCards(root, onChange, quick) {
       if (pill && quick) {
         const opt = pill.dataset.opt;
         const price = opt ? (optionPrices(m).find(o => o.name === opt) || {}).price : m.price;
-        addToCart({ itemId: m.id, name: m.name, option: opt, addons: [], sweet: isDrinkMenu(m) ? (sweetList()[0] || '') : '', note: '', qty: 1, unitPrice: r2(price) });
+        addToCart({ itemId: m.id, name: m.name, option: opt, addons: [], sweet: isDrinkMenu(m) ? defaultSweet(sweetList()) : '', note: '', qty: 1, unitPrice: r2(price) });
         card.classList.remove('bump'); void card.offsetWidth; card.classList.add('bump');
         return onChange();
       }
@@ -199,7 +220,7 @@ function openItemModal(id, onDone, preset = {}) {
   const editing = preset.cartIndex != null;
   const sel = {
     option: ops.some(o => o.name === preset.option) ? preset.option : (ops[0]?.name || ''),
-    sweet: preset.sweet != null && preset.sweet !== '' ? preset.sweet : (sweets[0] || ''),
+    sweet: preset.sweet != null && preset.sweet !== '' ? preset.sweet : defaultSweet(sweets),
     addons: new Set((preset.addons || []).map(a => a.name || a)),
     qty: preset.qty || 1
   };
@@ -209,7 +230,7 @@ function openItemModal(id, onDone, preset = {}) {
       '<button class="btn-ghost btn-icon" onclick="closeModal()">' + ic('x') + '</button></div>' +
     (ops.length > 1 || (ops.length === 1 && ops[0].name) ? '<div class="im-sec"><div class="im-lbl">เลือกแบบ</div><div class="seg-opts" id="im-opt">' +
       ops.map(o => '<button class="' + optClass(o.name) + ' big" data-v="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>฿' + fmtPrice(o.price) + '</b></button>').join('') + '</div></div>' : '') +
-    (sweets.length ? '<div class="im-sec"><div class="im-lbl">ความหวาน</div><div class="seg" id="im-sweet">' + sweets.map(s => '<button data-v="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div></div>' : '') +
+    (sweets.length ? '<div class="im-sec"><div class="im-lbl">ความหวาน <span class="muted">(น้อย → มาก)</span></div><div class="sweet-seg" id="im-sweet">' + sweets.map(s => '<button class="' + sweetCls(s) + '" data-v="' + esc(s) + '"><span>' + esc(s) + '</span>' + sweetDots(s) + '</button>').join('') + '</div></div>' : '') +
     (tops.length ? '<div class="im-sec"><div class="im-lbl">ท็อปปิ้ง <span class="muted">(เลือกได้หลายอย่าง)</span></div><div class="tops" id="im-tops">' +
       tops.map(t => '<button data-v="' + esc(t.name) + '"><span class="tick">' + ic('check') + '</span><span class="grow">' + esc(t.name) + '</span><b>+฿' + fmtPrice(t.add) + '</b></button>').join('') + '</div></div>' : '') +
     '<div class="im-sec"><input id="im-note" maxlength="100" placeholder="หมายเหตุ เช่น ไม่ใส่น้ำแข็ง, แยกน้ำแข็ง" value="' + esc(preset.note || '') + '"></div>' +
@@ -253,12 +274,14 @@ function cartItemsHtml() {
   return S.cart.map((c, i) => '<div class="cart-item">' +
     '<div class="meta" onclick="editCartItem(' + i + ')" title="แตะเพื่อแก้ไข"><div class="ci-name">' + esc(c.name) + (c.option ? ' <span class="' + optClass(c.option) + ' mini-pill">' + esc(c.option) + '</span>' : '') + '</div>' +
     ((c.addons || []).length ? '<div class="sub addon">+ ' + c.addons.map(a => esc(a.name)).join(' + ') + '</div>' : '') +
-    ([c.sweet, c.note].filter(Boolean).length ? '<div class="sub">' + [c.sweet, c.note].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
+    (c.sweet || c.note ? '<div class="sub">' + sweetChip(c.sweet) + (c.note ? ' ' + esc(c.note) : '') + '</div>' : '') +
     '<div class="sub">฿' + money(c.unitPrice) + ' / แก้ว</div></div>' +
     '<div class="right"><div class="qty"><button onclick="changeQty(' + i + ',-1)">' + ic(c.qty === 1 ? 'trash' : 'minus') + '</button><strong>' + c.qty + '</strong><button onclick="changeQty(' + i + ',1)">' + ic('plus') + '</button></div>' +
     '<div class="ci-total">฿' + money(c.unitPrice * c.qty) + '</div></div></div>').join('');
 }
 const lineDetail = it => [(it.addons || []).length ? '+ ' + it.addons.map(a => a.name).join(' + ') : '', it.sweet, it.note].filter(Boolean);
+const lineDetailHtml = it => { const t = [(it.addons || []).length ? '+ ' + it.addons.map(a => a.name).join(' + ') : '', it.note].filter(Boolean).map(esc).join(' · ');
+  return it.sweet || t ? '<div class="small muted line-d">' + sweetChip(it.sweet) + (t ? ' ' + t : '') + '</div>' : ''; };
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
 function buildOrder({ source, table = '', customer = '', note = '', discount = 0, pay = null }) {
@@ -585,7 +608,7 @@ function renderOrders() {
         '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
         '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
       '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') +
-        (lineDetail(it).length ? '<div class="small muted">' + lineDetail(it).map(esc).join(' · ') + '</div>' : '') + '</div></li>').join('') + '</ul>' +
+        lineDetailHtml(it) + '</div></li>').join('') + '</ul>' +
       (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
       '<div class="oc-total"><span class="grow">ยอดรวม</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
       '<div class="acts">' +

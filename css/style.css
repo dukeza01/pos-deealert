@@ -626,3 +626,24 @@ table.list tr.grp .cat-bar{height:14px;width:4px;vertical-align:-2px;margin-righ
 @media print{ .popups,.notif-panel{display:none!important} }
 /* หน้าขาย: ไม่ให้ popup บังตะกร้า */
 @media (min-width:861px){ body:has(#page-pos:not(.hidden)) .popups{right:396px} }
+
+/* ================================================================
+ *  v7 — ระดับความหวาน: ไล่สีน้ำผึ้งจากอ่อน → เข้ม (one-hue sequential)
+ * ================================================================ */
+.swl-0{--sw:#6b7280;--sw-bg:#f3f4f6;--sw-line:#dfe2e7;--sw-solid:#6b7280}
+.swl-1{--sw:#8a6a12;--sw-bg:#fdf6dc;--sw-line:#f1e2a6;--sw-solid:#d9b437}
+.swl-2{--sw:#8a5608;--sw-bg:#fdebc4;--sw-line:#f3d18a;--sw-solid:#e3a21a}
+.swl-3{--sw:#7a3f00;--sw-bg:#fad7a0;--sw-line:#efb764;--sw-solid:#d27b0c}
+.swl-4{--sw:#fff;--sw-bg:#c4600a;--sw-line:#a94f05;--sw-solid:#9c4300}
+.sweet-seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px}
+.sweet-seg .swl{flex-direction:column;gap:4px;padding:9px 4px 7px;border-radius:12px;background:var(--sw-bg);color:var(--sw);border:2px solid var(--sw-line);font-weight:500;font-size:13.5px;line-height:1.2;opacity:.8}
+.sweet-seg .swl:hover{opacity:1;border-color:var(--sw-solid)}
+.sweet-seg .swl.active{opacity:1;border-color:var(--sw-solid);box-shadow:0 0 0 2px var(--sw-solid) inset;font-weight:700}
+.sweet-seg .swl.active::before{content:"✓";font-size:10px;position:absolute;top:1px;right:4px}
+.sweet-seg .swl{position:relative}
+.sw-dots{display:inline-flex;gap:3px}
+.sw-dots i{width:6px;height:6px;border-radius:50%;border:1px solid currentColor;opacity:.55}
+.sw-dots i.on{background:currentColor;opacity:1}
+.sw-chip{display:inline-block;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--sw-bg);color:var(--sw);border:1px solid var(--sw-line);line-height:18px;vertical-align:1px}
+.line-d{margin-top:2px}
+@media (max-width:460px){ .sweet-seg{grid-template-columns:repeat(3,1fr)} }
