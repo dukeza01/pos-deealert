@@ -77,6 +77,8 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  compress: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   bike: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-8h5l3 8M10 9H8M15 9l-1-3h-2"/>',
   store: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-5h6v5"/>',
@@ -389,7 +391,7 @@ function onAuthChange(u) {
   $('#acct-info').textContent = 'บัญชี: ' + (isOwner() ? 'เจ้าของร้าน' : 'ลูกน้อง') + ' · ' + (u.email || u.uid) + (store.mode === 'demo' ? ' (โหมดทดลอง)' : '');
   if (!isOwner()) $('#ord-date').value = dayKey();
   S.report = null; S.reportOrders = [];
-  subscribeOrders(); renderBell();
+  subscribeOrders(); renderBell(); updateFsUI(); applyWake();
   showTab(isOwner() || S.tab !== 'report' ? S.tab : 'pos');
   armAutoLock();
 }
@@ -814,6 +816,62 @@ async function enableSysNotif(on) {
 }
 
 /* =========================================================
+ *  เต็มจอ / ติดตั้งเป็นแอป / กันหน้าจอดับ
+ * ========================================================= */
+const docEl = document.documentElement;
+const canFS = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+/** เปิดจากไอคอนแอปที่ติดตั้งแล้ว (ไม่นับโหมดเต็มจอชั่วคราวจากปุ่ม) */
+const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !isFS());
+async function toggleFullscreen() {
+  try {
+    if (isFS()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else await (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl, { navigationUI: 'hide' });
+  } catch (e) { toast('เบราว์เซอร์นี้ยังไม่รองรับโหมดเต็มจอ ลองใช้ "ติดตั้งแอป" แทน', true); }
+}
+function updateFsUI() {
+  const show = canFS && (isFS() || !isStandalone());
+  ['#fs-btn', '#fs-btn2'].forEach(s => { const b = $(s); if (!b) return; b.classList.toggle('hidden', !show); b.innerHTML = ic(isFS() ? 'compress' : 'expand') + (s === '#fs-btn2' ? (isFS() ? 'ออกจากเต็มจอ' : 'เต็มจอตอนนี้') : ''); b.title = isFS() ? 'ออกจากเต็มจอ' : 'เต็มจอ'; });
+  fitViewport();
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, updateFsUI));
+/* ติดตั้งเป็นแอป (Chrome / Edge / Android) */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; updateInstallUI(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('ติดตั้งแอปแล้ว เปิดได้จากหน้าจอหลัก'); updateInstallUI(); });
+async function installApp() {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch (e) {}
+  installEvt = null; updateInstallUI();
+}
+function updateInstallUI() {
+  const hint = $('#install-hint'); if (!hint) return;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('#install-btn').classList.toggle('hidden', !installEvt);
+  hint.textContent = isStandalone() ? 'กำลังใช้งานแบบแอปอยู่แล้ว ✓'
+    : installEvt ? 'กด "ติดตั้งแอป" แล้วเปิดจากไอคอนบนหน้าจอหลัก จะไม่มีแถบเบราว์เซอร์บังหน้าจอ'
+    : ios ? 'Safari: กดปุ่มแชร์ ⬆︎ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดจากไอคอน Dee Alert'
+    : 'Chrome: กดเมนู ⋮ → "ติดตั้งแอป" หรือ "เพิ่มลงในหน้าจอหลัก" แล้วเปิดจากไอคอน Dee Alert';
+}
+/* ความสูงหน้าจอจริง (กันปุ่มด้านล่างตกขอบเพราะแถบเบราว์เซอร์) */
+function fitViewport() { document.documentElement.style.setProperty('--app-h', (window.visualViewport ? window.visualViewport.height : window.innerHeight) + 'px'); }
+fitViewport();
+(window.visualViewport || window).addEventListener('resize', fitViewport);
+window.addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
+/* กันหน้าจอดับ (Screen Wake Lock) */
+let wakeLock = null;
+async function applyWake() {
+  if (!('wakeLock' in navigator)) return;
+  const want = loadLocal('wake', false) && S.user && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', applyWake);
+
+/* =========================================================
  *  STAFF: MENU ADMIN
  * ========================================================= */
 function renderMenuTable() {
@@ -989,6 +1047,9 @@ function renderSettings() {
   $('#cust-url').value = APP_URL + '?mode=customer&table=1';
   $('#auto-print').checked = loadLocal('autoPrint', false); $('#auto-print').onchange = e => saveLocal('autoPrint', e.target.checked);
   $('#sound-on').checked = loadLocal('sound', true); $('#sound-on').onchange = e => saveLocal('sound', e.target.checked);
+  $('#wake-row').classList.toggle('hidden', !('wakeLock' in navigator));
+  $('#wake-on').checked = loadLocal('wake', false); $('#wake-on').onchange = e => { saveLocal('wake', e.target.checked); applyWake(); toast(e.target.checked ? 'หน้าจอจะไม่ดับระหว่างเปิดระบบ' : 'ปิดการกันหน้าจอดับแล้ว'); };
+  updateInstallUI(); updateFsUI();
   $('#popup-on').checked = loadLocal('popupOn', true); $('#popup-on').onchange = e => saveLocal('popupOn', e.target.checked);
   $('#sys-notif').checked = loadLocal('sysNotif', false) && 'Notification' in window && Notification.permission === 'granted'; $('#sys-notif').onchange = e => enableSysNotif(e.target.checked);
   $('#late-min').value = String(loadLocal('lateMin', 10)); $('#late-min').onchange = e => saveLocal('lateMin', Number(e.target.value));
@@ -1321,7 +1382,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp });
 hydrateIcons();
 
 (async function init() {

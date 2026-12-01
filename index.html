@@ -43,6 +43,7 @@
       </div>
     </div>
     <span class="role-badge" id="role-badge"></span><span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
+    <button class="btn-ghost btn-icon hidden" id="fs-btn" onclick="toggleFullscreen()" title="เต็มจอ"><i data-ic="expand"></i></button>
     <button class="btn-ghost btn-icon" onclick="logout()" title="ล็อกหน้าจอ / ออกจากระบบ"><i data-ic="lock"></i></button>
   </header>
   <main>
@@ -155,6 +156,12 @@
         <h3><i data-ic="print"></i>อุปกรณ์นี้</h3>
         <label class="switch"><input type="checkbox" id="auto-print"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
         <label class="switch"><input type="checkbox" id="sound-on"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
+        <label class="switch hidden" id="wake-row"><input type="checkbox" id="wake-on"> เปิดหน้าจอค้างไว้ ไม่ให้ดับระหว่างขาย (แนะนำสำหรับแท็บเล็ตที่เคาน์เตอร์)</label>
+        <div class="install-box" id="install-box">
+          <div class="grow"><b>ใช้แบบเต็มจอเหมือนแอป</b><div class="small muted" id="install-hint"></div></div>
+          <button class="btn-primary hidden" id="install-btn" onclick="installApp()"><i data-ic="download"></i>ติดตั้งแอป</button>
+          <button class="hidden" id="fs-btn2" onclick="toggleFullscreen()"><i data-ic="expand"></i>เต็มจอตอนนี้</button>
+        </div>
         <label class="switch"><input type="checkbox" id="popup-on"> แสดง popup เมื่อมีออเดอร์ใหม่</label>
         <label class="switch"><input type="checkbox" id="sys-notif"> แจ้งเตือนของระบบ (เด้งแม้สลับไปหน้าต่างอื่น)</label>
         <label class="switch">เตือนเมื่อบิลค้างชำระนานเกิน

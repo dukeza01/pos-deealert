@@ -832,3 +832,22 @@ body.ch-delivery .card{border-color:color-mix(in oklab,var(--ch) 30%,var(--line)
   #page-menu .dl-price{font-size:11px}
   #page-menu .page-title h2{width:100%}
 }
+
+/* ================================================================
+ *  v9 — พอดีจอจริงบนแท็บเล็ต/มือถือ (ไม่ให้แถบเบราว์เซอร์บังปุ่มชำระเงิน)
+ * ================================================================ */
+#app{height:100vh;height:100dvh;height:var(--app-h,100dvh)}
+main,.pos-cart,.cart-list{min-height:0}
+.pos-cart{overflow:hidden}
+.cart-foot{flex:0 0 auto}
+.modal{max-height:92vh;max-height:92dvh}
+@media (max-width:640px){
+  .pos-cart{top:auto;height:calc(var(--app-h,100dvh) * .94)}
+  .modal{max-height:94dvh}
+}
+.install-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;margin:10px 0;border-radius:12px;background:var(--brand-soft);border:1px solid #d5deec}
+.install-box button{white-space:nowrap}
+/* โหมดแอป/เต็มจอ: เผื่อขอบปลอดภัย */
+@media (display-mode: fullscreen), (display-mode: standalone){
+  header.top{padding-top:env(safe-area-inset-top,0)}
+}
