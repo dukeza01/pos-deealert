@@ -35,6 +35,13 @@
       <button data-acc="teal" data-tab="report" class="owner-only"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
       <button data-acc="violet" data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
     </nav>
+    <div class="notif-wrap">
+      <button class="btn-ghost btn-icon" id="notif-btn" onclick="toggleNotifPanel(event)" title="การแจ้งเตือน"><i data-ic="bell"></i><span class="notif-count hidden" id="notif-count">0</span></button>
+      <div class="notif-panel hidden" id="notif-panel">
+        <div class="np-head"><b class="grow">การแจ้งเตือนวันนี้</b><button class="btn-ghost small" onclick="markAllRead()">อ่านทั้งหมด</button><button class="btn-ghost small" onclick="clearNotifs()">ล้าง</button></div>
+        <div class="np-list" id="notif-list"></div>
+      </div>
+    </div>
     <span class="role-badge" id="role-badge"></span><span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
     <button class="btn-ghost btn-icon" onclick="logout()" title="ล็อกหน้าจอ / ออกจากระบบ"><i data-ic="lock"></i></button>
   </header>
@@ -138,6 +145,10 @@
         <h3><i data-ic="print"></i>อุปกรณ์นี้</h3>
         <label class="switch"><input type="checkbox" id="auto-print"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
         <label class="switch"><input type="checkbox" id="sound-on"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
+        <label class="switch"><input type="checkbox" id="popup-on"> แสดง popup เมื่อมีออเดอร์ใหม่</label>
+        <label class="switch"><input type="checkbox" id="sys-notif"> แจ้งเตือนของระบบ (เด้งแม้สลับไปหน้าต่างอื่น)</label>
+        <label class="switch">เตือนเมื่อบิลค้างชำระนานเกิน
+          <select id="late-min" style="width:auto;padding:5px 8px"><option value="5">5 นาที</option><option value="10">10 นาที</option><option value="15">15 นาที</option><option value="30">30 นาที</option><option value="0">ไม่เตือน</option></select></label>
         <div class="muted small" id="acct-info" style="margin-top:8px"></div>
       </div>
       <div class="panel acc-violet owner-only">
@@ -208,6 +219,7 @@
   </div>
 </div>
 
+<div id="popups" class="popups"></div>
 <div id="modal-root"></div>
 <div id="tip" class="tip hidden"></div>
 <div id="print-area"></div>

@@ -572,3 +572,57 @@ table.list tr.grp .cat-bar{height:14px;width:4px;vertical-align:-2px;margin-righ
 .cart-head .btn-ghost:hover{background:rgba(255,255,255,.12);color:#fff}
 .sumrow.total span:last-child{color:var(--brand)}
 .ocard ul.oc-items{padding:10px 16px 4px;margin:0}
+
+/* ================================================================
+ *  v6 — การแจ้งเตือน: popup + กระดิ่ง
+ * ================================================================ */
+.n-new {--n:#c06a00;--n-soft:#fff3e0;--n-line:#f6d7a8}
+.n-late{--n:#b3261e;--n-soft:#fcecea;--n-line:#f3c7c2}
+.n-info{--n:#0b2c5f;--n-soft:#eaf0f9;--n-line:#cbd7ea}
+.popups{position:fixed;top:76px;right:16px;z-index:80;display:flex;flex-direction:column;gap:10px;width:340px;max-width:calc(100vw - 32px);pointer-events:none}
+.popup{pointer-events:auto;background:#fff;border:1px solid var(--n-line);border-left:5px solid var(--n);border-radius:16px;box-shadow:0 14px 40px rgba(15,27,45,.22);overflow:hidden;animation:ppin .35s cubic-bezier(.2,1.2,.4,1)}
+.popup.out{animation:ppout .2s forwards}
+@keyframes ppin{from{transform:translateX(110%);opacity:0}}
+@keyframes ppout{to{transform:translateX(110%);opacity:0}}
+.pp-top{display:flex;gap:10px;align-items:center;padding:12px 10px 10px 14px;background:var(--n-soft)}
+.pp-ic{width:36px;height:36px;border-radius:10px;background:var(--n);color:#fff;display:flex;align-items:center;justify-content:center;flex:0 0 36px}
+.popup .pp-ic{animation:wiggle 1s ease-in-out 3}
+@keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+.pp-label{font-size:12px;font-weight:600;color:var(--n);text-transform:uppercase;letter-spacing:.04em}
+.pp-title{font-weight:600;font-size:15.5px;line-height:1.3}
+.pp-x{width:32px;height:32px}
+.pp-items{list-style:none;margin:0;padding:10px 14px 0;font-size:14px}
+.pp-items li{padding:2px 0}
+.pp-items b{color:var(--coffee);margin-right:2px}
+.pp-total{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px 0}
+.pp-total b{font-size:18px}
+.pp-body{padding:10px 14px 0;font-size:14px}
+.pp-acts{display:flex;gap:8px;padding:12px 14px 14px}
+.pp-acts button{flex:1}
+
+/* กระดิ่ง */
+.notif-wrap{position:relative}
+#notif-btn{position:relative}
+#notif-btn.ring svg.ic{animation:wiggle 1s ease-in-out infinite;transform-origin:50% 10%;color:var(--warn)}
+.notif-count{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.notif-panel{position:absolute;right:0;top:48px;width:360px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 50px rgba(15,27,45,.18);z-index:90;overflow:hidden}
+.np-head{display:flex;align-items:center;gap:4px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--line);background:var(--brand);color:#fff}
+.np-head .btn-ghost{color:#cfd9ea;padding:4px 8px}
+.np-head .btn-ghost:hover{background:rgba(255,255,255,.12);color:#fff}
+.np-list{max-height:60vh;overflow:auto}
+.nl-item{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;justify-content:flex-start;align-items:flex-start;text-align:left;gap:10px;padding:12px 14px;background:#fff;font-weight:400}
+.nl-item .grow{display:flex;flex-direction:column;min-width:0}
+.nl-item .grow .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nl-item .pp-ic{width:30px;height:30px;flex:0 0 30px;background:var(--n-soft);color:var(--n);animation:none}
+.nl-item .pp-ic svg.ic{width:16px;height:16px}
+.nl-item.unread{background:var(--n-soft)}
+.nl-item.unread b::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--n);margin-right:6px;vertical-align:2px}
+.nl-time{white-space:nowrap}
+
+/* ไฮไลต์การ์ดออเดอร์เมื่อกดจากการแจ้งเตือน */
+.ocard.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--s),0 0 24px var(--s)}100%{box-shadow:0 0 0 0 transparent}}
+@media (max-width:860px){ .popups{top:70px;right:8px;left:8px;width:auto;max-width:none} }
+@media print{ .popups,.notif-panel{display:none!important} }
+/* หน้าขาย: ไม่ให้ popup บังตะกร้า */
+@media (min-width:861px){ body:has(#page-pos:not(.hidden)) .popups{right:396px} }

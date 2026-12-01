@@ -76,6 +76,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   del: '<path d="M20 6H9l-6 6 6 6h11z"/><path d="M12 10l4 4M16 10l-4 4"/>'
 };
@@ -349,7 +350,7 @@ function onAuthChange(u) {
   $('#acct-info').textContent = 'บัญชี: ' + (isOwner() ? 'เจ้าของร้าน' : 'ลูกน้อง') + ' · ' + (u.email || u.uid) + (store.mode === 'demo' ? ' (โหมดทดลอง)' : '');
   if (!isOwner()) $('#ord-date').value = dayKey();
   S.report = null; S.reportOrders = [];
-  subscribeOrders();
+  subscribeOrders(); renderBell();
   showTab(isOwner() || S.tab !== 'report' ? S.tab : 'pos');
   armAutoLock();
 }
@@ -557,9 +558,13 @@ function subscribeOrders() {
     const pend = list.filter(o => o.status === 'pending');
     const b = $('#pending-badge'); b.textContent = pend.length; b.classList.toggle('hidden', !pend.length);
     const custIds = pend.filter(o => o.source === 'customer').map(o => o.id);
-    if (knownPending && custIds.some(id => !knownPending.has(id))) { beep(); toast('มีออเดอร์ใหม่จาก QR โต๊ะ'); }
+    if (knownPending) custIds.filter(id => !knownPending.has(id)).forEach(id => {
+      const o = list.find(x => x.id === id);
+      notify({ type: 'new', orderId: id, title: 'คิว #' + o.queue + ' · ' + orderWho(o), body: orderSummary(o) + ' · ฿' + money(o.total) });
+    });
     knownPending = new Set(custIds);
     if (S.tab === 'orders') renderOrders();
+    syncPopups();
   }, isOwner() ? 'owner' : 'staff');
 }
 const STATUS_IC = { pending: 'clock', paid: 'cash', served: 'check', cancelled: 'x', all: 'list' };
@@ -575,7 +580,7 @@ function renderOrders() {
   const list = S.orders.filter(o => S.ordFilter === 'all' || o.status === S.ordFilter);
   $('#ord-list').innerHTML = list.length ? list.map(o => {
     const who = o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
-    return '<div class="ocard st-' + o.status + '">' +
+    return '<div class="ocard st-' + o.status + '" data-oid="' + o.id + '">' +
       '<div class="oc-head"><div class="q">#' + o.queue + '</div><div class="grow"><div class="oc-who">' + esc(who) + '</div>' +
         '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
         '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
@@ -596,12 +601,123 @@ async function setStatus(id, st) {
   if (st === 'cancelled' && !confirm('ยืนยันยกเลิกออเดอร์นี้?')) return;
   await run(() => store.updateOrder(id, { status: st }));
 }
-function beep() {
+function beep(times = 2) {
   if (!loadLocal('sound', true)) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, .18].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(.2, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .15); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .16); });
+    [0, .18, .36].slice(0, times).forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(.2, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .15); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .16); });
   } catch (e) {}
+}
+
+/* =========================================================
+ *  การแจ้งเตือน: popup บนจอ + กระดิ่งประวัติ + แจ้งเตือนระบบ
+ * ========================================================= */
+const NOTIF_KEY = () => 'notifs_' + dayKey();
+S.notifs = loadLocal(NOTIF_KEY(), []);
+const NOTIF_TYPE = {
+  new:  { icon: 'cart',  cls: 'n-new',  label: 'ออเดอร์ใหม่' },
+  late: { icon: 'clock', cls: 'n-late', label: 'ค้างชำระนาน' },
+  info: { icon: 'bell',  cls: 'n-info', label: 'แจ้งเตือน' }
+};
+let titleTimer = null; const baseTitle = () => S.settings.shopName || 'Dee Alert POS';
+function orderWho(o) { return o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน'); }
+function orderSummary(o) { return o.items.map(it => it.name + (it.option ? ' (' + it.option + ')' : '') + ' ×' + it.qty).join(', '); }
+
+/** เพิ่มการแจ้งเตือน */
+function notify(n) {
+  const item = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ts: Date.now(), read: false, ...n };
+  S.notifs.unshift(item); S.notifs = S.notifs.slice(0, 50);
+  saveLocal(NOTIF_KEY(), S.notifs);
+  renderBell();
+  if (loadLocal('popupOn', true)) showPopup(item);
+  beep(n.type === 'late' ? 1 : 2);
+  flashTitle();
+  if (document.hidden && loadLocal('sysNotif', false) && 'Notification' in window && Notification.permission === 'granted') {
+    try { const sn = new Notification(n.title, { body: n.body, icon: 'assets/icon-192.png', tag: n.orderId || item.id }); sn.onclick = () => { window.focus(); openNotif(item.id); sn.close(); }; } catch (e) {}
+  }
+}
+function flashTitle() {
+  clearInterval(titleTimer);
+  let on = false;
+  titleTimer = setInterval(() => {
+    const unread = S.notifs.filter(x => !x.read).length;
+    if (!unread || !document.hidden && !$('#popups').children.length) { clearInterval(titleTimer); document.title = baseTitle(); return; }
+    on = !on; document.title = on ? '🔔 (' + unread + ') ออเดอร์ใหม่!' : baseTitle();
+  }, 1000);
+}
+function showPopup(n) {
+  const root = $('#popups');
+  if (root.querySelector('[data-oid="' + n.orderId + '"][data-type="' + n.type + '"]')) return;
+  const o = S.orders.find(x => x.id === n.orderId);
+  const t = NOTIF_TYPE[n.type] || NOTIF_TYPE.info;
+  const el = document.createElement('div');
+  el.className = 'popup ' + t.cls; el.dataset.nid = n.id; el.dataset.oid = n.orderId || ''; el.dataset.type = n.type;
+  el.innerHTML = '<div class="pp-top"><span class="pp-ic">' + ic(t.icon) + '</span><div class="grow"><div class="pp-label">' + t.label + '</div><div class="pp-title">' + esc(n.title) + '</div></div>' +
+    '<button class="btn-ghost btn-icon pp-x" title="ปิด">' + ic('x') + '</button></div>' +
+    (o ? '<ul class="pp-items">' + o.items.slice(0, 4).map(it => '<li><b>' + it.qty + '×</b> ' + esc(it.name) + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') + '</li>').join('') + (o.items.length > 4 ? '<li class="muted">และอีก ' + (o.items.length - 4) + ' รายการ</li>' : '') + '</ul>' +
+      '<div class="pp-total"><span class="muted small">' + esc(o.createdAt.slice(11, 16)) + (o.note ? ' · หมายเหตุ: ' + esc(o.note) : '') + '</span><b>฿' + money(o.total) + '</b></div>' : '<div class="pp-body">' + esc(n.body || '') + '</div>') +
+    '<div class="pp-acts">' + (o && o.status === 'pending' ? '<button class="btn-ok pp-pay">' + ic('cash') + 'รับชำระ</button>' : '') + '<button class="pp-view">ดูออเดอร์</button></div>';
+  el.querySelector('.pp-x').onclick = () => dismissPopup(el, n.id);
+  el.querySelector('.pp-view').onclick = () => { dismissPopup(el, n.id); openNotif(n.id); };
+  el.querySelector('.pp-pay') && (el.querySelector('.pp-pay').onclick = () => { dismissPopup(el, n.id); markRead(n.id); openPayExisting(n.orderId); });
+  root.prepend(el);
+  while (root.children.length > 4) root.lastElementChild.remove();
+}
+function dismissPopup(el, nid) { el.classList.add('out'); setTimeout(() => el.remove(), 200); markRead(nid); }
+/** ปิด popup อัตโนมัติเมื่อออเดอร์ถูกจัดการแล้ว (เช่น เครื่องอื่นกดรับชำระ) */
+function syncPopups() {
+  $$('#popups .popup').forEach(el => {
+    const o = S.orders.find(x => x.id === el.dataset.oid);
+    if (el.dataset.oid && (!o || o.status !== 'pending')) dismissPopup(el, el.dataset.nid);
+  });
+}
+function markRead(id) { const n = S.notifs.find(x => x.id === id); if (n && !n.read) { n.read = true; saveLocal(NOTIF_KEY(), S.notifs); renderBell(); } }
+function openNotif(id) {
+  const n = S.notifs.find(x => x.id === id); if (!n) return;
+  markRead(id); $('#notif-panel').classList.add('hidden');
+  if (n.orderId) { S.ordFilter = 'all'; showTab('orders'); highlightOrder(n.orderId); }
+}
+function highlightOrder(oid) {
+  setTimeout(() => {
+    const card = document.querySelector('.ocard[data-oid="' + oid + '"]');
+    if (!card) return toast('ไม่พบออเดอร์นี้ในวันที่เลือก', true);
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+  }, 80);
+}
+const timeAgo = ts => { const m = Math.floor((Date.now() - ts) / 60000); return m < 1 ? 'เมื่อสักครู่' : m < 60 ? m + ' นาทีที่แล้ว' : Math.floor(m / 60) + ' ชม.ที่แล้ว'; };
+function renderBell() {
+  const unread = S.notifs.filter(x => !x.read).length;
+  const b = $('#notif-count'); b.textContent = unread > 9 ? '9+' : unread; b.classList.toggle('hidden', !unread);
+  $('#notif-btn').classList.toggle('ring', unread > 0);
+  $('#notif-list').innerHTML = S.notifs.length ? S.notifs.map(n => { const t = NOTIF_TYPE[n.type] || NOTIF_TYPE.info;
+    return '<button class="nl-item ' + t.cls + (n.read ? '' : ' unread') + '" data-id="' + n.id + '"><span class="pp-ic">' + ic(t.icon) + '</span><span class="grow"><b>' + esc(n.title) + '</b><span class="small muted">' + esc(n.body || '') + '</span></span><span class="small muted nl-time">' + timeAgo(n.ts) + '</span></button>'; }).join('')
+    : '<div class="empty small">' + ic('bell') + '<br>ยังไม่มีการแจ้งเตือนวันนี้</div>';
+  $$('#notif-list .nl-item').forEach(b2 => b2.onclick = () => openNotif(b2.dataset.id));
+}
+function toggleNotifPanel(e) { e && e.stopPropagation(); renderBell(); $('#notif-panel').classList.toggle('hidden'); }
+function markAllRead() { S.notifs.forEach(n => n.read = true); saveLocal(NOTIF_KEY(), S.notifs); renderBell(); $$('#popups .popup').forEach(el => el.remove()); }
+function clearNotifs() { S.notifs = []; saveLocal(NOTIF_KEY(), S.notifs); renderBell(); $$('#popups .popup').forEach(el => el.remove()); }
+document.addEventListener('click', e => { if (!e.target.closest('#notif-panel') && !e.target.closest('#notif-btn')) $('#notif-panel')?.classList.add('hidden'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { document.title = baseTitle(); } });
+
+/** เตือนออเดอร์ที่ค้างชำระนานเกินกำหนด */
+const lateWarned = new Set(loadLocal('lateWarned_' + dayKey(), []));
+setInterval(checkLateOrders, 30000);
+function checkLateOrders() {
+  const min = Number(loadLocal('lateMin', 10));
+  if (!min || !S.user || !S.user.isStaff) return;
+  S.orders.filter(o => o.status === 'pending' && Date.now() - o.createdAtMs > min * 60000 && !lateWarned.has(o.id)).forEach(o => {
+    lateWarned.add(o.id); saveLocal('lateWarned_' + dayKey(), [...lateWarned]);
+    notify({ type: 'late', orderId: o.id, title: 'คิว #' + o.queue + ' · ' + orderWho(o) + ' ยังไม่ชำระ', body: 'ค้างมา ' + Math.floor((Date.now() - o.createdAtMs) / 60000) + ' นาที · ฿' + money(o.total) });
+  });
+}
+async function enableSysNotif(on) {
+  if (on && 'Notification' in window && Notification.permission !== 'granted') {
+    const p = await Notification.requestPermission().catch(() => 'denied');
+    if (p !== 'granted') { toast('เบราว์เซอร์ไม่อนุญาตการแจ้งเตือน', true); $('#sys-notif').checked = false; on = false; }
+  }
+  saveLocal('sysNotif', !!on);
 }
 
 /* =========================================================
@@ -756,6 +872,9 @@ function renderSettings() {
   $('#cust-url').value = APP_URL + '?mode=customer&table=1';
   $('#auto-print').checked = loadLocal('autoPrint', false); $('#auto-print').onchange = e => saveLocal('autoPrint', e.target.checked);
   $('#sound-on').checked = loadLocal('sound', true); $('#sound-on').onchange = e => saveLocal('sound', e.target.checked);
+  $('#popup-on').checked = loadLocal('popupOn', true); $('#popup-on').onchange = e => saveLocal('popupOn', e.target.checked);
+  $('#sys-notif').checked = loadLocal('sysNotif', false) && 'Notification' in window && Notification.permission === 'granted'; $('#sys-notif').onchange = e => enableSysNotif(e.target.checked);
+  $('#late-min').value = String(loadLocal('lateMin', 10)); $('#late-min').onchange = e => saveLocal('lateMin', Number(e.target.value));
   $('#auto-lock').value = String(loadLocal('autoLock', 15)); $('#auto-lock').onchange = e => { saveLocal('autoLock', Number(e.target.value)); armAutoLock(); };
   $('#demo-panel').classList.toggle('hidden', store.mode !== 'demo');
   renderPayQrPanel();
@@ -1048,7 +1167,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify });
 hydrateIcons();
 
 (async function init() {
