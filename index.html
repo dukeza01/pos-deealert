@@ -29,11 +29,11 @@
   <header class="top">
     <div class="brand"><img class="logo-img" data-logo alt=""><span class="name" id="shop-name">Dee Alert</span></div>
     <nav class="tabs" id="tabs">
-      <button data-tab="pos" class="active"><i data-ic="cart"></i><span class="lbl">ขาย</span></button>
-      <button data-tab="orders"><i data-ic="receipt"></i><span class="lbl">ออเดอร์</span> <span class="badge hidden" id="pending-badge">0</span></button>
-      <button data-tab="menu"><i data-ic="list"></i><span class="lbl">เมนู</span></button>
-      <button data-tab="report" class="owner-only"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
-      <button data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
+      <button data-acc="navy" data-tab="pos" class="active"><i data-ic="cart"></i><span class="lbl">ขาย</span></button>
+      <button data-acc="amber" data-tab="orders"><i data-ic="receipt"></i><span class="lbl">ออเดอร์</span> <span class="badge hidden" id="pending-badge">0</span></button>
+      <button data-acc="coffee" data-tab="menu"><i data-ic="list"></i><span class="lbl">เมนู</span></button>
+      <button data-acc="teal" data-tab="report" class="owner-only"><i data-ic="chart"></i><span class="lbl">วิเคราะห์</span></button>
+      <button data-acc="violet" data-tab="settings"><i data-ic="sliders"></i><span class="lbl">ตั้งค่า</span></button>
     </nav>
     <span class="role-badge" id="role-badge"></span><span class="live-dot" id="live-dot" title="เชื่อมต่อแบบเรียลไทม์"></span>
     <button class="btn-ghost btn-icon" onclick="logout()" title="ล็อกหน้าจอ / ออกจากระบบ"><i data-ic="lock"></i></button>
@@ -48,7 +48,7 @@
       </div>
       <aside class="pos-cart">
         <div class="cart-head">
-          <strong class="grow">รายการสั่ง</strong>
+          <strong class="grow cart-title"><i data-ic="cart"></i>รายการสั่ง</strong>
           <button class="btn-ghost btn-icon" onclick="clearCart()" title="ล้างรายการ"><i data-ic="trash"></i></button>
         </div>
         <div class="cart-meta">
@@ -70,7 +70,7 @@
 
     <!-- ORDERS -->
     <section class="page hidden" id="page-orders">
-      <div class="page-title"><h2>ออเดอร์</h2><span class="muted small">อัปเดตอัตโนมัติแบบเรียลไทม์</span><span class="grow"></span>
+      <div class="page-title"><h2><span class="ttl-ic acc-amber"><i data-ic="receipt"></i></span>ออเดอร์</h2><span class="muted small">อัปเดตอัตโนมัติแบบเรียลไทม์</span><span class="grow"></span>
         <input type="date" id="ord-date" class="owner-only" style="width:auto">
       </div>
       <div class="toolbar" id="ord-filters"></div>
@@ -79,7 +79,7 @@
 
     <!-- MENU ADMIN -->
     <section class="page hidden" id="page-menu">
-      <div class="page-title"><h2 class="grow">เมนู</h2>
+      <div class="page-title"><h2 class="grow"><span class="ttl-ic acc-coffee"><i data-ic="list"></i></span>เมนู</h2>
         <span class="muted small staff-only">ลูกน้องเปลี่ยนได้เฉพาะสถานะ ขาย / หมด</span>
         <button class="owner-only" onclick="importShopMenu()"><i data-ic="upload"></i>นำเข้าเมนูจากป้ายร้าน</button>
         <button class="btn-primary owner-only" onclick="openMenuForm()"><i data-ic="plus"></i>เพิ่มเมนู</button>
@@ -94,7 +94,7 @@
 
     <!-- ANALYTICS -->
     <section class="page hidden" id="page-report">
-      <div class="page-title"><h2 class="grow">วิเคราะห์ยอดขาย</h2>
+      <div class="page-title"><h2 class="grow"><span class="ttl-ic acc-teal"><i data-ic="chart"></i></span>วิเคราะห์ยอดขาย</h2>
         <span class="chip" data-range="0">วันนี้</span>
         <span class="chip active" data-range="6">7 วัน</span>
         <span class="chip" data-range="29">30 วัน</span>
@@ -114,19 +114,19 @@
 
     <!-- SETTINGS -->
     <section class="page hidden" id="page-settings">
-      <div class="page-title"><h2>ตั้งค่า</h2></div>
-      <div class="panel owner-only">
-        <h3>ข้อมูลร้าน & ใบเสร็จ</h3>
+      <div class="page-title"><h2><span class="ttl-ic acc-violet"><i data-ic="sliders"></i></span>ตั้งค่า</h2></div>
+      <div class="panel acc-navy owner-only">
+        <h3><i data-ic="receipt"></i>ข้อมูลร้าน & ใบเสร็จ</h3>
         <div class="form-grid" id="set-form"></div>
         <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn-primary" onclick="saveSettingsForm()">บันทึกการตั้งค่า</button></div>
       </div>
-      <div class="panel owner-only">
-        <h3>QR รับเงิน</h3>
+      <div class="panel acc-green owner-only">
+        <h3><i data-ic="qr"></i>QR รับเงิน</h3>
         <p class="muted small" style="margin:0 0 6px">เลือกวิธีแสดง QR ตอนรับชำระ: สร้างจากเบอร์ PromptPay หรือใช้รูป QR ของร้าน (เช่น QR แม่มณี / K SHOP / QR ร้านค้าของธนาคาร)</p>
         <div id="payqr-panel"></div>
       </div>
-      <div class="panel owner-only">
-        <h3>QR สั่งเครื่องดื่มประจำโต๊ะ</h3>
+      <div class="panel acc-amber owner-only">
+        <h3><i data-ic="qr"></i>QR สั่งเครื่องดื่มประจำโต๊ะ</h3>
         <p class="muted small" style="margin:0">ลูกค้าสแกนแล้วสั่งเองได้ ออเดอร์จะเด้งเข้าแท็บ "ออเดอร์" ทันที</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end">
           <div><label>จำนวนโต๊ะ</label><input type="number" id="tbl-count" value="10" min="1" max="60" style="width:110px"></div>
@@ -134,14 +134,14 @@
           <button class="btn-primary" onclick="printTableQrs()"><i data-ic="qr"></i>สร้าง & พิมพ์ QR โต๊ะ</button>
         </div>
       </div>
-      <div class="panel">
-        <h3>อุปกรณ์นี้</h3>
+      <div class="panel acc-teal">
+        <h3><i data-ic="print"></i>อุปกรณ์นี้</h3>
         <label class="switch"><input type="checkbox" id="auto-print"> พิมพ์ใบเสร็จอัตโนมัติหลังชำระเงิน</label>
         <label class="switch"><input type="checkbox" id="sound-on"> เสียงแจ้งเตือนเมื่อมีออเดอร์ใหม่จาก QR</label>
         <div class="muted small" id="acct-info" style="margin-top:8px"></div>
       </div>
-      <div class="panel owner-only">
-        <h3>Passcode</h3>
+      <div class="panel acc-violet owner-only">
+        <h3><i data-ic="lock"></i>Passcode</h3>
         <p class="muted small" style="margin:0 0 10px">เปลี่ยน passcode 6 หลักของเจ้าของหรือลูกน้อง (ต้องใส่ passcode เดิม)</p>
         <div class="row" style="flex-wrap:wrap;align-items:flex-end">
           <div><label>บัญชี</label><select id="pc-role" style="width:auto"><option value="staff">ลูกน้อง</option><option value="owner">เจ้าของ</option></select></div>
@@ -153,8 +153,8 @@
         <label class="switch" style="margin-top:14px">ล็อกหน้าจออัตโนมัติเมื่อเจ้าของไม่ได้ใช้งาน
           <select id="auto-lock" style="width:auto;padding:5px 8px"><option value="5">5 นาที</option><option value="15">15 นาที</option><option value="30">30 นาที</option><option value="0">ไม่ล็อก</option></select></label>
       </div>
-      <div class="panel hidden owner-only" id="demo-panel">
-        <h3>โหมดทดลอง</h3>
+      <div class="panel acc-rose hidden owner-only" id="demo-panel">
+        <h3><i data-ic="chart"></i>โหมดทดลอง</h3>
         <p class="muted small" style="margin:0 0 10px">ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ใส่ค่า Firebase ใน config.js เพื่อใช้งานจริง</p>
         <div class="row"><button onclick="seedDemo()"><i data-ic="chart"></i>สร้างยอดขายตัวอย่าง 30 วัน</button><button class="btn-bad" onclick="resetDemo()">ล้างข้อมูลทดลอง</button></div>
       </div>

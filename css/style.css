@@ -465,3 +465,110 @@ body.role-owner .staff-only{display:none!important}
 .pin-dots.shake{animation:shake .4s}
 @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
 #pin-msg{min-height:20px}
+
+/* ================================================================
+ *  v5 — สีสันตามหัวข้อ (accent system)
+ *  แต่ละ accent มี: --a (สีหลัก) --a-soft (พื้นอ่อน) --a-line (เส้น)
+ * ================================================================ */
+.acc-navy,[data-acc=navy]    {--a:#0b2c5f;--a-soft:#eaf0f9;--a-line:#cbd7ea}
+.acc-amber,[data-acc=amber]  {--a:#c06a00;--a-soft:#fff3e0;--a-line:#f6d7a8}
+.acc-green                   {--a:#1f7a4d;--a-soft:#e7f5ed;--a-line:#bfe3cf}
+.acc-blue                    {--a:#1d5fae;--a-soft:#e9f2fd;--a-line:#c3dbf6}
+.acc-teal,[data-acc=teal]    {--a:#0f7f7a;--a-soft:#e1f4f2;--a-line:#b3e0db}
+.acc-coffee,[data-acc=coffee]{--a:#8b5a3c;--a-soft:#f6ece4;--a-line:#e6d2c2}
+.acc-violet,[data-acc=violet]{--a:#5b54c4;--a-soft:#efeefc;--a-line:#d3d0f4}
+.acc-rose                    {--a:#b4436c;--a-soft:#fbeaf1;--a-line:#f1c8d8}
+
+/* แท็บด้านบน: ไอคอนเป็นสีประจำแท็บ */
+nav.tabs button[data-acc] svg.ic{color:var(--a);opacity:.75}
+nav.tabs button[data-acc].active{color:var(--a);border-bottom-color:var(--a);background:linear-gradient(to top,var(--a-soft),transparent 70%)}
+nav.tabs button[data-acc].active svg.ic{opacity:1}
+
+/* หัวข้อหน้า */
+.page-title h2{display:flex;align-items:center;gap:10px}
+.ttl-ic{width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;background:var(--a-soft);color:var(--a)}
+.ttl-ic svg.ic{width:20px;height:20px}
+
+/* กล่อง (panel) มีแถบสีด้านบน + ไอคอนสีในหัวข้อ */
+.panel[class*=acc-]{border-top:3px solid var(--a)}
+.panel[class*=acc-] > h3, .panel[class*=acc-] h3{display:flex;align-items:center;gap:8px}
+.panel[class*=acc-] h3 svg.ic{width:18px;height:18px;padding:5px;box-sizing:content-box;border-radius:8px;background:var(--a-soft);color:var(--a)}
+.insights{background:linear-gradient(135deg,#fff8ec,#fff)}
+.insights li::marker{color:var(--a)}
+
+/* หัวตาราง */
+table.list thead th{background:var(--brand);color:#fff;font-weight:600;text-transform:none;letter-spacing:0;font-size:13px}
+table.list thead th:first-child{border-top-left-radius:10px}
+table.list thead th:last-child{border-top-right-radius:10px}
+table.list tbody tr:nth-child(even):not(.grp) td{background:#fcfaf7}
+table.list tbody tr:not(.grp):hover td{background:var(--brand-soft)}
+.panel:has(table.list){padding-top:12px}
+
+/* สถิติ */
+.stat[class*=acc-]{border-top:3px solid var(--a)}
+.stat-h{display:flex;align-items:center;gap:8px}
+.ic-badge{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;background:var(--a-soft);color:var(--a)}
+.stat[class*=acc-] .v{color:var(--a)}
+
+/* ---------- สีหมวดเมนู ---------- */
+.cat-0{--c:#8b5a3c;--c-soft:#f6ece4}   /* กาแฟสด */
+.cat-1{--c:#c2557d;--c-soft:#fbeaf1}   /* เมนูนม */
+.cat-2{--c:#0f8a7e;--c-soft:#e1f4f2}   /* โซดา */
+.cat-3{--c:#5b54c4;--c-soft:#efeefc}
+.cat-4{--c:#c06a00;--c-soft:#fff3e0}
+.cat-5{--c:#1d5fae;--c-soft:#e9f2fd}
+.cat-all{--c:#0f1b2d;--c-soft:#eef0f3}
+.cat-chip .dot{width:8px;height:8px;border-radius:50%;background:var(--c);display:inline-block;margin-right:6px}
+.cat-chip.active{background:var(--c);border-color:var(--c);color:#fff}
+.cat-chip.active .dot{background:#fff}
+.cat-h{align-items:center}
+.cat-h h3{color:var(--c)}
+.cat-bar{width:6px;height:22px;border-radius:3px;background:var(--c);display:inline-block}
+.cat-sec .card{border-color:color-mix(in oklab,var(--c) 18%,var(--line))}
+.cat-sec .card:hover{border-color:var(--c)}
+table.list tr.grp td{background:var(--c-soft);color:var(--c);display:table-cell}
+table.list tr.grp .cat-bar{height:14px;width:4px;vertical-align:-2px;margin-right:8px}
+
+/* ---------- การ์ดออเดอร์ตามสถานะ ---------- */
+.st-pending  {--s:#c06a00;--s-soft:#fff3e0;--s-line:#f6d7a8}
+.st-paid     {--s:#1f7a4d;--s-soft:#e7f5ed;--s-line:#bfe3cf}
+.st-served   {--s:#1d5fae;--s-soft:#e9f2fd;--s-line:#c3dbf6}
+.st-cancelled{--s:#6b7280;--s-soft:#f1f2f4;--s-line:#dcdfe4}
+.st-all      {--s:#0f1b2d;--s-soft:#eef0f3;--s-line:#d6dae1}
+.st-chip svg.ic{width:15px;height:15px;color:var(--s);margin-right:4px}
+.st-chip .cnt{background:var(--s-soft);color:var(--s);opacity:1;border-radius:999px;padding:0 7px;font-weight:600}
+.st-chip.active{background:var(--s);border-color:var(--s);color:#fff}
+.st-chip.active svg.ic{color:#fff}
+.st-chip.active .cnt{background:rgba(255,255,255,.25);color:#fff}
+.ocard{padding:0;overflow:hidden;gap:0;border:1px solid var(--s-line);box-shadow:none}
+.ocard.pending{box-shadow:none}
+.oc-head{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--s-soft);border-bottom:1px solid var(--s-line)}
+.oc-head .q{width:46px;height:46px;border-radius:12px;background:var(--s);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:700;flex:0 0 46px}
+.oc-who{font-weight:600}
+.oc-meta{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.oc-meta svg.ic{width:13px;height:13px}
+.st-tag{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--s);background:#fff;border:1px solid var(--s-line);padding:3px 10px;border-radius:999px;white-space:nowrap}
+.st-tag svg.ic{width:13px;height:13px}
+.oc-items{list-style:none;margin:0;padding:10px 16px 4px}
+.oc-items li{display:flex;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.oc-items li:last-child{border-bottom:0}
+.oc-qty{min-width:28px;height:24px;border-radius:7px;background:var(--cream);color:var(--coffee);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px}
+.oc-note{margin:4px 16px 0;padding:6px 10px;background:#fffbea;border-radius:8px;font-size:13px;display:flex;gap:6px;align-items:center}
+.oc-note svg.ic{width:14px;height:14px;color:var(--warn)}
+.oc-total{display:flex;align-items:center;gap:10px;margin:8px 16px 0;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+.oc-total b{font-size:20px;color:var(--ink)}
+.pm-tag{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px}
+.m-cash{background:#e7f5ed;color:#1f7a4d} .m-qr{background:#eaf0f9;color:#0b2c5f} .m-card{background:#efeefc;color:#5b54c4}
+.ocard .acts{padding:12px 16px 14px}
+.btn-serve{background:#1d5fae;border-color:#1d5fae;color:#fff}
+.btn-serve:hover{background:#174f92;border-color:#174f92}
+.st-cancelled .oc-items,.st-cancelled .oc-total{opacity:.55}
+.st-cancelled .oc-items b{text-decoration:line-through}
+
+/* ตะกร้า */
+.cart-head{background:var(--brand);color:#fff;border-bottom:0}
+.cart-title{display:flex;align-items:center;gap:8px}
+.cart-head .btn-ghost{color:#cfd9ea}
+.cart-head .btn-ghost:hover{background:rgba(255,255,255,.12);color:#fff}
+.sumrow.total span:last-child{color:var(--brand)}
+.ocard ul.oc-items{padding:10px 16px 4px;margin:0}

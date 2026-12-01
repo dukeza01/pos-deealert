@@ -131,11 +131,13 @@ const optClass = name => 't-pill ' + (TEMP_CLASS[name] || 'other');
 const toppingsOf = m => allowedToppings(m, S.settings.toppings);
 const isDrinkMenu = m => !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake/i.test(m.category);
 const sweetList = () => String(S.settings.sweetLevels || '').split(',').map(s => s.trim()).filter(Boolean);
+/** สีประจำหมวด (ตามลำดับหมวดในเมนู) */
+const catIdx = c => Math.max(0, categories().slice(1).indexOf(c)) % 6;
 function categories() { const c = []; S.menu.forEach(m => { if (!c.includes(m.category)) c.push(m.category); }); return ['ทั้งหมด', ...c]; }
 function renderCats(el, onPick, onlyAvail) {
   if (!categories().includes(S.cat)) S.cat = 'ทั้งหมด';
   const n = c => S.menu.filter(m => (!onlyAvail || m.available !== false) && (c === 'ทั้งหมด' || m.category === c)).length;
-  el.innerHTML = categories().map(c => '<span class="chip' + (c === S.cat ? ' active' : '') + '" data-c="' + esc(c) + '">' + esc(c) + ' <span class="cnt">' + n(c) + '</span></span>').join('');
+  el.innerHTML = categories().map(c => '<span class="chip cat-chip ' + (c === 'ทั้งหมด' ? 'cat-all' : 'cat-' + catIdx(c)) + (c === S.cat ? ' active' : '') + '" data-c="' + esc(c) + '"><i class="dot"></i>' + esc(c) + ' <span class="cnt">' + n(c) + '</span></span>').join('');
   el.querySelectorAll('.chip').forEach(ch => ch.onclick = () => { S.cat = ch.dataset.c; onPick(); });
 }
 const artHtml = m => '<div class="art-wrap" style="background:' + artBg(m) + '">' + drinkArt(m) + '</div>';
@@ -163,7 +165,7 @@ function menuGridHtml(list, showOff) {
   if (!list.length) return '<div class="empty">ไม่พบเมนู</div>';
   if (S.cat !== 'ทั้งหมด') return '<div class="grid">' + list.map(m => itemCard(m, showOff)).join('') + '</div>';
   const cats = [...new Set(list.map(m => m.category))];
-  return cats.map(c => '<div class="cat-sec"><div class="cat-h"><h3>' + esc(c) + '</h3><span class="muted small">' + list.filter(m => m.category === c).length + ' เมนู</span></div>' +
+  return cats.map(c => '<div class="cat-sec cat-' + catIdx(c) + '"><div class="cat-h"><span class="cat-bar"></span><h3>' + esc(c) + '</h3><span class="muted small">' + list.filter(m => m.category === c).length + ' เมนู</span></div>' +
     '<div class="grid">' + list.filter(m => m.category === c).map(m => itemCard(m, showOff)).join('') + '</div></div>').join('');
 }
 /** ผูกการแตะการ์ด: แตะปุ่มราคา = เพิ่มด่วน (พนักงาน) / เปิดตัวเลือก (ลูกค้า) · แตะการ์ด = เปิดตัวเลือก */
@@ -560,29 +562,33 @@ function subscribeOrders() {
     if (S.tab === 'orders') renderOrders();
   }, isOwner() ? 'owner' : 'staff');
 }
+const STATUS_IC = { pending: 'clock', paid: 'cash', served: 'check', cancelled: 'x', all: 'list' };
 function renderOrderFilters() {
   const f = [['pending', 'ค้างชำระ'], ['paid', 'ชำระแล้ว'], ['served', 'เสิร์ฟแล้ว'], ['cancelled', 'ยกเลิก'], ['all', 'ทั้งหมด']];
   const cnt = k => S.orders.filter(o => k === 'all' || o.status === k).length;
-  $('#ord-filters').innerHTML = f.map(([k, t]) => '<span class="chip' + (S.ordFilter === k ? ' active' : '') + '" data-k="' + k + '">' + t + ' <span class="cnt">' + cnt(k) + '</span></span>').join('');
+  $('#ord-filters').innerHTML = f.map(([k, t]) => '<span class="chip st-chip st-' + k + (S.ordFilter === k ? ' active' : '') + '" data-k="' + k + '">' + ic(STATUS_IC[k]) + t + ' <span class="cnt">' + cnt(k) + '</span></span>').join('');
   $('#ord-filters').querySelectorAll('.chip').forEach(c => c.onclick = () => { S.ordFilter = c.dataset.k; renderOrders(); });
 }
+const METHOD_CLS = { cash: 'm-cash', promptpay: 'm-qr', card: 'm-card' };
 function renderOrders() {
   renderOrderFilters();
   const list = S.orders.filter(o => S.ordFilter === 'all' || o.status === S.ordFilter);
-  $('#ord-list').innerHTML = list.length ? list.map(o =>
-    '<div class="ocard ' + o.status + '"><div class="row"><div class="q">#' + o.queue + '</div><div class="grow">' +
-    (o.table ? '<strong>' + (o.source === 'customer' && TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + esc(o.table) + '</strong><br>' : '') +
-    '<span class="small muted">' + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</span></div>' +
-    '<span class="tag ' + o.status + '">' + STATUS_TH[o.status] + '</span></div>' +
-    '<ul>' + o.items.map(it => '<li>' + esc(it.name) + (it.option ? ' <span class="muted">(' + esc(it.option) + ')</span>' : '') + ' ×' + it.qty +
-      (lineDetail(it).length ? '<div class="small muted">' + lineDetail(it).map(esc).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul>' +
-    (o.note ? '<div class="small muted">หมายเหตุ: ' + esc(o.note) + '</div>' : '') +
-    '<div class="row"><strong class="grow">฿' + money(o.total) + '</strong>' + (o.paymentMethod ? '<span class="small muted">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '</div>' +
-    '<div class="acts">' +
-      (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
-      (o.status === 'paid' ? '<button class="btn-primary" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + 'เสิร์ฟแล้ว</button>' : '') +
-      (o.status === 'paid' || o.status === 'served' ? '<button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'ใบเสร็จ</button>' : '') +
-    '</div></div>').join('') : '<div class="empty" style="grid-column:1/-1">ไม่มีออเดอร์</div>';
+  $('#ord-list').innerHTML = list.length ? list.map(o => {
+    const who = o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
+    return '<div class="ocard st-' + o.status + '">' +
+      '<div class="oc-head"><div class="q">#' + o.queue + '</div><div class="grow"><div class="oc-who">' + esc(who) + '</div>' +
+        '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
+        '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
+      '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') +
+        (lineDetail(it).length ? '<div class="small muted">' + lineDetail(it).map(esc).join(' · ') + '</div>' : '') + '</div></li>').join('') + '</ul>' +
+      (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
+      '<div class="oc-total"><span class="grow">ยอดรวม</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
+      '<div class="acts">' +
+        (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">' + ic('cash') + 'รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
+        (o.status === 'paid' ? '<button class="btn-serve" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + 'เสิร์ฟแล้ว</button>' : '') +
+        (o.status === 'paid' || o.status === 'served' ? '<button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'ใบเสร็จ</button>' : '') +
+      '</div></div>';
+  }).join('') : '<div class="empty" style="grid-column:1/-1">' + ic('receipt') + '<br>ไม่มีออเดอร์ในสถานะนี้</div>';
 }
 const TABLE_RE = /^\d{1,3}$/;
 function printById(id) { const o = S.orders.find(x => x.id === id); if (o) showReceipt(o); }
@@ -603,7 +609,7 @@ function beep() {
  * ========================================================= */
 function renderMenuTable() {
   const cats = [...new Set(S.menu.map(m => m.category))];
-  $('#menu-table').innerHTML = S.menu.length ? cats.map(c => '<tr class="grp"><td colspan="7">' + esc(c) + ' <span class="muted small">' + S.menu.filter(m => m.category === c).length + ' เมนู</span></td></tr>' +
+  $('#menu-table').innerHTML = S.menu.length ? cats.map(c => '<tr class="grp cat-' + catIdx(c) + '"><td colspan="7"><span class="cat-bar"></span>' + esc(c) + ' <span class="muted small">' + S.menu.filter(m => m.category === c).length + ' เมนู</span></td></tr>' +
     S.menu.filter(m => m.category === c).map(m => {
       const ops = optionPrices(m);
       return '<tr' + (m.available === false ? ' class="dim"' : '') + '><td>' + thumbHtml(m) + '</td>' +
@@ -886,19 +892,19 @@ function renderReport() {
 
   el.innerHTML =
     '<div class="stats">' +
-      stat('ยอดขายรวม', '฿' + money(a.kpi.total), a.kpi.days + ' วันที่มียอดขาย') +
-      stat('จำนวนบิล', a.kpi.count.toLocaleString(), 'เฉลี่ย ' + money(a.kpi.avg) + ' บาท/บิล') +
-      stat('เฉลี่ยต่อวัน', '฿' + money(a.kpi.perDay), Math.round(a.kpi.count / Math.max(1, a.kpi.days)) + ' บิล/วัน') +
-      stat('เครื่องดื่มที่ขาย', a.kpi.cups.toLocaleString() + ' แก้ว', 'สินค้าทั้งหมด ' + a.kpi.items.toLocaleString() + ' ชิ้น') +
+      stat('ยอดขายรวม', '฿' + money(a.kpi.total), a.kpi.days + ' วันที่มียอดขาย', 'navy', 'cash') +
+      stat('จำนวนบิล', a.kpi.count.toLocaleString(), 'เฉลี่ย ' + money(a.kpi.avg) + ' บาท/บิล', 'amber', 'receipt') +
+      stat('เฉลี่ยต่อวัน', '฿' + money(a.kpi.perDay), Math.round(a.kpi.count / Math.max(1, a.kpi.days)) + ' บิล/วัน', 'green', 'chart') +
+      stat('เครื่องดื่มที่ขาย', a.kpi.cups.toLocaleString() + ' แก้ว', 'สินค้าทั้งหมด ' + a.kpi.items.toLocaleString() + ' ชิ้น', 'coffee', 'cup') +
     '</div>' +
-    (ins.length ? '<div class="panel insights"><h3>' + ic('bulb') + ' สรุปสำหรับร้าน</h3><ul>' + ins.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
+    (ins.length ? '<div class="panel insights acc-amber"><h3>' + ic('bulb') + 'สรุปสำหรับร้าน</h3><ul>' + ins.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
 
     '<div class="grid2">' +
-      '<div class="panel"><h3>ช่วงเวลาที่ลูกค้ามา</h3><div class="muted small">จำนวนบิลรวมแยกตามชั่วโมง</div>' +
+      '<div class="panel acc-navy"><h3>' + ic('clock') + 'ช่วงเวลาที่ลูกค้ามา</h3><div class="muted small">จำนวนบิลรวมแยกตามชั่วโมง</div>' +
         '<div class="hbars">' + hours.map(x => '<div class="hcol" data-tip="' + hrLabel(x.h) + '–' + hrLabel(x.h + 1) + ' · ' + x.orders + ' บิล · ฿' + money(x.revenue) + '">' +
           '<div class="hval">' + (x.h === a.peakHour.h ? x.orders : '') + '</div><div class="hbar' + (x.h === a.peakHour.h ? ' peak' : '') + '" style="height:' + (x.orders / maxH * 100) + '%"></div><div class="hlab">' + x.h + '</div></div>').join('') + '</div>' +
       '</div>' +
-      '<div class="panel"><h3>วัน × เวลา ที่คึกคัก</h3><div class="muted small">เฉลี่ยบิลต่อชั่วโมง (เข้ม = ลูกค้าเยอะ)</div>' +
+      '<div class="panel acc-violet"><h3>' + ic('chart') + 'วัน × เวลา ที่คึกคัก</h3><div class="muted small">เฉลี่ยบิลต่อชั่วโมง (เข้ม = ลูกค้าเยอะ)</div>' +
         '<div class="heat" style="grid-template-columns:28px repeat(' + hours.length + ',1fr)">' +
           '<span></span>' + hours.map(x => '<span class="hh">' + (x.h % 2 === 0 ? x.h : '') + '</span>').join('') +
           a.heatAvg.map((row, w) => '<span class="hd">' + DOW[w] + '</span>' + hours.map(x => '<span class="cell" style="background:' + heatColor(row[x.h]) + '" data-tip="' + DOW[w] + ' ' + hrLabel(x.h) + ' · เฉลี่ย ' + row[x.h] + ' บิล"></span>').join('')).join('') +
@@ -906,7 +912,7 @@ function renderReport() {
       '</div>' +
     '</div>' +
 
-    '<div class="panel"><div class="row" style="flex-wrap:wrap"><div class="grow"><h3>ร้อน · เย็น · ปั่น</h3><div class="muted small">นับเป็นจำนวนแก้ว (เฉพาะเมนูที่มีตัวเลือกร้อน/เย็น/ปั่น)</div></div>' + tempLegend() + '</div>' +
+    '<div class="panel acc-blue"><div class="row" style="flex-wrap:wrap"><div class="grow"><h3>' + ic('cup') + 'ร้อน · เย็น · ปั่น</h3><div class="muted small">นับเป็นจำนวนแก้ว (เฉพาะเมนูที่มีตัวเลือกร้อน/เย็น/ปั่น)</div></div>' + tempLegend() + '</div>' +
       '<div class="trows">' +
         trow('ลูกค้าทั้งหมด', a.temp, a.temp.drinks + ' แก้ว', true) +
         trow('ลูกค้าประจำ', a.regulars.temp, a.regulars.count ? a.regulars.count + ' คน (มา ≥ ' + a.regulars.min + ' ครั้ง)' : 'ยังไม่มีข้อมูลลูกค้า', true) +
@@ -916,17 +922,17 @@ function renderReport() {
       '</div>' +
     '</div>' +
 
-    '<div class="panel"><h3>เมนูขายดีตามช่วงเวลา</h3><div class="slots">' + a.slots.map(s => {
+    '<div class="panel acc-amber"><h3>' + ic('clock') + 'เมนูขายดีตามช่วงเวลา</h3><div class="slots">' + a.slots.map(s => {
       const mx = Math.max(1, ...s.top.map(x => x.qty));
       return '<div class="slot"><div class="slot-h"><b>' + s.label + '</b><span class="muted small">' + s.range + ' น. · ' + s.share + '% ของบิล</span></div>' +
         s.top.map((x, i) => '<div class="srow"><span class="rk">' + (i + 1) + '</span><span class="nm">' + esc(x.name) + '</span><span class="mini"><i style="width:' + (x.qty / mx * 100) + '%"></i></span><span class="num">' + x.qty + '</span></div>').join('') + '</div>';
     }).join('') + '</div></div>' +
 
-    '<div class="panel" style="overflow-x:auto"><div class="row"><h3 class="grow">เมนูขายดี</h3>' + tempLegend() + '</div><table class="list"><thead><tr><th>#</th><th>เมนู</th><th class="right">จำนวน</th><th class="right">ยอดเงิน</th><th style="width:30%">ร้อน / เย็น / ปั่น</th><th>ขายดีช่วง</th></tr></thead><tbody>' +
+    '<div class="panel acc-coffee" style="overflow-x:auto"><div class="row"><h3 class="grow">' + ic('list') + 'เมนูขายดี</h3>' + tempLegend() + '</div><table class="list"><thead><tr><th>#</th><th>เมนู</th><th class="right">จำนวน</th><th class="right">ยอดเงิน</th><th style="width:30%">ร้อน / เย็น / ปั่น</th><th>ขายดีช่วง</th></tr></thead><tbody>' +
       a.topItems.slice(0, 15).map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="right num">' + x.qty + '</td><td class="right num">฿' + money(x.amount) + '</td><td>' + (x.temp.drinks ? tempBar(x.temp, { thin: true }) + '<div class="small muted">' + TEMP_KEYS.filter(k => x.temp[k]).map(k => TEMP_LABEL[k] + ' ' + x.temp.pct[k] + '%').join(' · ') + '</div>' : '<span class="muted small">—</span>') + '</td><td class="small">' + hrLabel(x.peakHour) + '</td></tr>').join('') +
     '</tbody></table></div>' +
 
-    '<div class="panel" style="overflow-x:auto"><div class="row" style="flex-wrap:wrap"><div class="grow"><h3>ลูกค้าที่สั่งบ่อย</h3><div class="muted small">จากบิลที่ใส่เบอร์/ชื่อลูกค้า · ' + a.identified + ' จาก ' + a.kpi.count + ' บิล</div></div>' +
+    '<div class="panel acc-rose" style="overflow-x:auto"><div class="row" style="flex-wrap:wrap"><div class="grow"><h3>' + ic('user') + 'ลูกค้าที่สั่งบ่อย</h3><div class="muted small">จากบิลที่ใส่เบอร์/ชื่อลูกค้า · ' + a.identified + ' จาก ' + a.kpi.count + ' บิล</div></div>' +
       '<label class="small muted row" style="gap:6px;margin:0">ลูกค้าประจำ = มาอย่างน้อย <select id="reg-min" style="width:auto;padding:6px 8px">' + [2, 3, 5, 10].map(n => '<option' + (n === a.regulars.min ? ' selected' : '') + '>' + n + '</option>').join('') + '</select> ครั้ง</label></div>' +
       (a.customers.length ? '<table class="list"><thead><tr><th>ลูกค้า</th><th class="right">ครั้ง</th><th class="right">ยอดรวม</th><th>เมนูโปรด</th><th style="width:24%">ชอบดื่ม</th><th>มาช่วง</th></tr></thead><tbody>' +
         a.customers.slice(0, 20).map(c => '<tr><td>' + ic('user') + ' ' + esc(maskPhone(c.label)) + (c.visits >= a.regulars.min ? ' <span class="tag served">ประจำ</span>' : '') + '</td><td class="right num">' + c.visits + '</td><td class="right num">฿' + money(c.spend) + '</td><td>' + esc(c.fav) + ' <span class="muted small">×' + c.favQty + '</span></td><td>' + (c.temp.drinks ? tempBar(c.temp, { thin: true }) + '<div class="small muted">' + TEMP_LABEL[c.temp.top] + ' ' + c.temp.pct[c.temp.top] + '%</div>' : '—') + '</td><td class="small">' + hrLabel(c.usualHour) + '</td></tr>').join('') + '</tbody></table>'
@@ -934,13 +940,13 @@ function renderReport() {
     '</div>' +
 
     '<div class="grid2">' +
-      '<div class="panel"><h3>ยอดขายรายวัน</h3><div class="dbars">' + days.map(d => '<div class="dcol" data-tip="' + d + ' · ฿' + money(a.byDay[d]) + '"><div class="dbar" style="height:' + (a.byDay[d] / maxDay * 100) + '%"></div></div>').join('') + '</div>' +
+      '<div class="panel acc-green"><h3>' + ic('chart') + 'ยอดขายรายวัน</h3><div class="dbars">' + days.map(d => '<div class="dcol" data-tip="' + d + ' · ฿' + money(a.byDay[d]) + '"><div class="dbar" style="height:' + (a.byDay[d] / maxDay * 100) + '%"></div></div>').join('') + '</div>' +
         '<div class="row small muted" style="justify-content:space-between"><span>' + (days[0] || '') + '</span><span>' + (days[days.length - 1] || '') + '</span></div></div>' +
-      '<div class="panel"><h3>ช่องทางชำระ</h3>' + methods.map(([k, v]) => '<div class="mrow"><span>' + METHOD_TH[k] + '</span><span class="mini"><i style="width:' + (v / a.kpi.total * 100) + '%"></i></span><b class="num">฿' + money(v) + '</b><span class="muted small">' + Math.round(v / a.kpi.total * 100) + '%</span></div>').join('') + '</div>' +
+      '<div class="panel acc-teal"><h3>' + ic('card') + 'ช่องทางชำระ</h3>' + methods.map(([k, v]) => '<div class="mrow"><span>' + METHOD_TH[k] + '</span><span class="mini"><i style="width:' + (v / a.kpi.total * 100) + '%"></i></span><b class="num">฿' + money(v) + '</b><span class="muted small">' + Math.round(v / a.kpi.total * 100) + '%</span></div>').join('') + '</div>' +
     '</div>';
   $('#reg-min').onchange = e => { saveLocal('regularMin', Number(e.target.value)); S.report = analyze(S.reportOrders, { regularMin: Number(e.target.value), bigOrderMin: 3 }); renderReport(); };
 }
-const stat = (l, v, sub) => '<div class="stat"><div class="muted small">' + l + '</div><div class="v">' + v + '</div><div class="muted small">' + sub + '</div></div>';
+const stat = (l, v, sub, acc = 'navy', icon = 'chart') => '<div class="stat acc-' + acc + '"><div class="stat-h"><span class="ic-badge">' + ic(icon) + '</span><span class="muted small">' + l + '</span></div><div class="v">' + v + '</div><div class="muted small">' + sub + '</div></div>';
 function trow(label, t, sub, strong) {
   return '<div class="trow' + (strong ? ' strong' : '') + '"><div class="tl"><div>' + label + '</div><div class="muted small">' + sub + '</div></div>' + tempBar(t) + '</div>';
 }
