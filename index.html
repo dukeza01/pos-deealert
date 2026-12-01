@@ -49,6 +49,7 @@
     <!-- POS -->
     <section class="page" id="page-pos">
       <div class="pos-menu">
+        <div class="ch-banner hidden" id="ch-banner"></div>
         <div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div>
         <div class="cats" id="pos-cats"></div>
         <div id="pos-grid" class="menu-area"></div>
@@ -57,7 +58,9 @@
         <div class="cart-head">
           <strong class="grow cart-title"><i data-ic="cart"></i>รายการสั่ง</strong>
           <button class="btn-ghost btn-icon" onclick="clearCart()" title="ล้างรายการ"><i data-ic="trash"></i></button>
+          <button class="btn-ghost btn-icon sheet-close" onclick="toggleCartSheet(false)" title="ย่อตะกร้า"><i data-ic="down"></i></button>
         </div>
+        <div class="ch-switch" id="ch-switch"></div>
         <div class="cart-meta">
           <input id="pos-table" placeholder="โต๊ะ / ชื่อเรียก">
           <input id="pos-customer" placeholder="เบอร์ลูกค้า (สะสมสถิติ)" inputmode="tel">
@@ -73,6 +76,8 @@
           </div>
         </div>
       </aside>
+      <div class="sheet-bg" onclick="toggleCartSheet(false)"></div>
+      <div class="cart-bar" id="cart-bar"><button onclick="toggleCartSheet(true)"><span class="cb-count"><i data-ic="cart"></i><b id="cb-n">0</b></span><span class="grow" id="cb-label">ดูตะกร้า</span><b id="cb-total">฿0</b></button></div>
     </section>
 
     <!-- ORDERS -->
@@ -126,6 +131,11 @@
         <h3><i data-ic="receipt"></i>ข้อมูลร้าน & ใบเสร็จ</h3>
         <div class="form-grid" id="set-form"></div>
         <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn-primary" onclick="saveSettingsForm()">บันทึกการตั้งค่า</button></div>
+      </div>
+      <div class="panel acc-teal owner-only" id="channels-wrap">
+        <h3><i data-ic="bike"></i>ราคาเดลิเวอรี่ (Grab / LINE MAN)</h3>
+        <p class="muted small" style="margin:0 0 6px">ราคาเดลิเวอรี่ = ราคาหน้าร้าน + % ที่ตั้งไว้ แล้วปัดขึ้น · กำหนดราคาเองรายเมนูได้ที่ เมนู → แก้ไข · GP ใช้คำนวณยอดสุทธิที่ร้านได้รับ (ใส่ตามสัญญาจริงของร้าน)</p>
+        <div id="channels-panel"></div>
       </div>
       <div class="panel acc-green owner-only">
         <h3><i data-ic="qr"></i>QR รับเงิน</h3>

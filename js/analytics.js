@@ -38,7 +38,9 @@ export function analyze(orders, opts = {}) {
   const sold = orders.filter(isSold);
 
   const k = { total: 0, count: sold.length, discount: 0, items: 0, cups: 0 };
-  const byMethod = { cash: 0, promptpay: 0, card: 0 };
+  const byMethod = { cash: 0, promptpay: 0, card: 0, platform: 0 };
+  const byChannel = {};   // key → {key, name, orders, gross, gp, net}
+  let netTotal = 0, gpTotal = 0;
   const byDay = {};
   const hourly = Array.from({ length: 24 }, (_, h) => ({ h, orders: 0, revenue: 0, items: 0 }));
   const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
@@ -53,6 +55,10 @@ export function analyze(orders, opts = {}) {
     const d = new Date(o.createdAtMs);
     const h = d.getHours(), w = dowOf(d), total = Number(o.total) || 0;
     k.total += total; k.discount += Number(o.discount) || 0;
+    const chKey = o.channel || 'store', gpAmt = Number(o.gpAmount) || 0;
+    const bc = byChannel[chKey] || (byChannel[chKey] = { key: chKey, name: o.channelName || (chKey === 'store' ? 'หน้าร้าน' : chKey), orders: 0, gross: 0, gp: 0, net: 0 });
+    bc.orders++; bc.gross += total; bc.gp += gpAmt; bc.net += total - gpAmt;
+    netTotal += total - gpAmt; gpTotal += gpAmt;
     byMethod[o.paymentMethod] = (byMethod[o.paymentMethod] || 0) + total;
     byDay[o.dayKey] = (byDay[o.dayKey] || 0) + total;
     dayCount[o.dayKey] = w;
@@ -107,7 +113,8 @@ export function analyze(orders, opts = {}) {
   const regTemp = emptyTemp(); regulars.forEach(c => TEMPS.forEach(t => regTemp[t] += c.temp[t]));
 
   return {
-    kpi: { total: r2(k.total), count: k.count, avg: k.count ? r2(k.total / k.count) : 0, discount: r2(k.discount), items: k.items, cups: k.cups, days: numDays, perDay: numDays ? r2(k.total / numDays) : 0 },
+    channels: Object.values(byChannel).map(c => ({ ...c, gross: r2(c.gross), gp: r2(c.gp), net: r2(c.net), share: k.total ? Math.round(c.gross / k.total * 1000) / 10 : 0 })).sort((a, b) => (a.key === 'store' ? -1 : b.key === 'store' ? 1 : b.gross - a.gross)),
+    kpi: { net: r2(netTotal), gp: r2(gpTotal), total: r2(k.total), count: k.count, avg: k.count ? r2(k.total / k.count) : 0, discount: r2(k.discount), items: k.items, cups: k.cups, days: numDays, perDay: numDays ? r2(k.total / numDays) : 0 },
     byMethod, byDay, hourly, hourRange, heat, heatAvg, dowDays, peakHour, peakCell,
     slots, topItems, temp: tempShare(temp),
     big: { min: bigOrderMin, count: bigCount, temp: tempShare(bigTemp) },
@@ -130,6 +137,8 @@ export function insights(a) {
   const hotSlot = a.slots.filter(s => s.temp.drinks >= 5).sort((x, y) => y.temp.pct.hot - x.temp.pct.hot)[0];
   if (hotSlot && hotSlot.temp.pct.hot > (t.pct.hot + 5)) out.push(`ช่วง${hotSlot.label} คนสั่งร้อนมากกว่าช่วงอื่น (${hotSlot.temp.pct.hot}%) ควรเตรียมนมร้อนให้พร้อม`);
   if (a.regulars.count && a.regulars.temp.drinks) out.push(`ลูกค้าประจำ ${a.regulars.count} คน (มา ≥ ${a.regulars.min} ครั้ง) ส่วนใหญ่ดื่ม${TEMP_TH[a.regulars.temp.top]} ${a.regulars.temp.pct[a.regulars.temp.top]}%`);
+  const dl = (a.channels || []).filter(c => c.key !== 'store');
+  if (dl.length) { const g = dl.reduce((x, c) => x + c.gross, 0); out.push(`ยอดเดลิเวอรี่ ${Math.round(g / a.kpi.total * 100)}% ของยอดขาย (${dl.map(c => c.name + ' ' + c.orders + ' บิล').join(', ')}) · ถูกหัก GP รวม ฿${a.kpi.gp.toLocaleString('th-TH')}`); }
   if (a.big.count && a.big.temp.drinks) out.push(`บิลใหญ่ (≥ ${a.big.min} ชิ้น) ${a.big.count} บิล ส่วนใหญ่สั่ง${TEMP_TH[a.big.temp.top]} ${a.big.temp.pct[a.big.temp.top]}%`);
   return out;
 }
@@ -140,11 +149,11 @@ export function toCSV(orders, kind = 'items') {
   const q = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   let rows;
   if (kind === 'orders') {
-    rows = [['date', 'time', 'queue', 'status', 'source', 'table', 'customer', 'items', 'subtotal', 'discount', 'service', 'total', 'payment']];
-    orders.forEach(o => rows.push([o.dayKey, o.createdAt.slice(11, 16), o.queue, o.status, o.source, o.table, o.customer, o.itemsText, o.subtotal, o.discount, o.service, o.total, o.paymentMethod]));
+    rows = [['date', 'time', 'queue', 'status', 'channel', 'channel_ref', 'source', 'table', 'customer', 'items', 'subtotal', 'discount', 'service', 'total', 'gp_percent', 'gp_amount', 'net', 'payment']];
+    orders.forEach(o => rows.push([o.dayKey, o.createdAt.slice(11, 16), o.queue, o.status, o.channelName || o.channel || 'หน้าร้าน', o.channelRef, o.source, o.table, o.customer, o.itemsText, o.subtotal, o.discount, o.service, o.total, o.gpPercent || 0, o.gpAmount || 0, o.net != null && o.net !== '' ? o.net : o.total, o.paymentMethod]));
   } else {
-    rows = [['date', 'time', 'hour', 'weekday', 'queue', 'status', 'customer', 'menu', 'category', 'option', 'temp', 'sweet', 'qty', 'unit_price', 'line_total']];
-    orders.forEach(o => { const d = new Date(o.createdAtMs); (o.items || []).forEach(it => rows.push([o.dayKey, o.createdAt.slice(11, 16), d.getHours(), DOW[dowOf(d)], o.queue, o.status, o.customer, it.name, it.category, it.option, it.temp || tempOf(it.option), it.sweet, it.qty, it.unitPrice, it.lineTotal])); });
+    rows = [['date', 'time', 'hour', 'weekday', 'queue', 'status', 'channel', 'customer', 'menu', 'category', 'option', 'temp', 'toppings', 'sweet', 'qty', 'unit_price', 'line_total']];
+    orders.forEach(o => { const d = new Date(o.createdAtMs); (o.items || []).forEach(it => rows.push([o.dayKey, o.createdAt.slice(11, 16), d.getHours(), DOW[dowOf(d)], o.queue, o.status, o.channelName || o.channel || 'หน้าร้าน', o.customer, it.name, it.category, it.option, it.temp || tempOf(it.option), (it.addons || []).map(a => a.name).join('+'), it.sweet, it.qty, it.unitPrice, it.lineTotal])); });
   }
   return '﻿' + rows.map(r => r.map(q).join(',')).join('\n');
 }

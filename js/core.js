@@ -46,14 +46,38 @@ export function allowedToppings(m, toppings) {
 }
 
 /** ราคาต่อแก้วของแต่ละตัวเลือก → [{name, add, price}] */
-export const optionPrices = m => parseOptions(m.options).map(o => ({ ...o, price: r2(Number(m.price) + o.add) }));
+/* ---------------- ช่องทางขาย (หน้าร้าน / Grab / LINE MAN) ----------------
+ * ch = { key, name, markup: % บวกเพิ่มจากราคาหน้าร้าน, round: ปัดขึ้นทีละ (บาท), gp: % ค่าธรรมเนียมแอป }
+ * ราคาเฉพาะเมนู: m.channelPrices[ch.key][ชื่อตัวเลือก หรือ '-'] (เว้นว่าง = คำนวณจาก %)
+ */
+export const isDelivery = ch => !!(ch && ch.key && ch.key !== 'store');
+export const roundUp = (n, step = 1) => step > 0 ? Math.ceil(Number(n) / step - 1e-9) * step : r2(n);
+export const optKey = name => name || '-';
+/** ราคาหน้าร้านต่อแก้ว (ราคาฐาน + ส่วนเพิ่มของตัวเลือก) */
+export const storePrice = (m, optName) => r2(Number(m.price) + ((parseOptions(m.options).find(o => o.name === optName) || {}).add || 0));
+/** ราคาอัตโนมัติจาก % (ไม่สนราคาที่กำหนดเอง) */
+export const autoChannelPrice = (m, optName, ch) => isDelivery(ch) ? roundUp(storePrice(m, optName) * (1 + (Number(ch.markup) || 0) / 100), Number(ch.round) || 1) : storePrice(m, optName);
+/** ราคาที่ใช้จริงในช่องทางนั้น */
+export function channelPrice(m, optName, ch) {
+  if (!isDelivery(ch)) return storePrice(m, optName);
+  const ov = m.channelPrices && m.channelPrices[ch.key] && m.channelPrices[ch.key][optKey(optName)];
+  if (ov !== undefined && ov !== null && ov !== '' && Number(ov) >= 0) return r2(Number(ov));
+  return autoChannelPrice(m, optName, ch);
+}
+/** ราคาท็อปปิ้งในช่องทางเดลิเวอรี่ (บวก % เดียวกัน ปัดขึ้นเป็นบาท) */
+export const channelAddonPrice = (price, ch) => isDelivery(ch) ? roundUp(Number(price) * (1 + (Number(ch.markup) || 0) / 100), 1) : Number(price);
+/** ค่า GP และยอดสุทธิ */
+export const gpOf = (total, ch) => { const gp = isDelivery(ch) ? Number(ch.gp) || 0 : 0; const amt = r2(total * gp / 100); return { gpPercent: gp, gpAmount: amt, net: r2(total - amt) }; };
+
+/** ราคาต่อแก้วของแต่ละตัวเลือก → [{name, add, price}] (ตามช่องทาง ถ้าระบุ) */
+export const optionPrices = (m, ch) => parseOptions(m.options).map(o => ({ ...o, price: channelPrice(m, o.name, ch) }));
 
 /**
  * คำนวณรายการจากเมนูปัจจุบัน (ราคาจริงจากฐานข้อมูล ไม่ใช้ราคาที่ส่งมา)
  * items: [{itemId, option, addons:[ชื่อท็อปปิ้ง], sweet, note, qty}]  menuMap: {id: menuItem}
  * opts.toppings: รายการท็อปปิ้งของร้าน "เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10"
  */
-export function priceLines(items, menuMap, { requireAvailable = true, toppings = '' } = {}) {
+export function priceLines(items, menuMap, { requireAvailable = true, toppings = '', channel = null } = {}) {
   if (!Array.isArray(items) || !items.length) throw new Error('ยังไม่มีรายการสินค้า');
   if (items.length > 50) throw new Error('รายการมากเกินไป');
   return items.map(it => {
@@ -71,10 +95,11 @@ export function priceLines(items, menuMap, { requireAvailable = true, toppings =
     const addons = [...new Set((it.addons || []).map(a => typeof a === 'string' ? a : a && a.name))].filter(Boolean).map(name => {
       const t = allowed.find(x => x.name === name);
       if (!t) throw new Error('ท็อปปิ้ง "' + name + '" ใช้กับ "' + m.name + '" ไม่ได้');
-      return { name: t.name, price: t.add };
+      return { name: t.name, price: channelAddonPrice(t.add, channel) };
     });
     const addonTotal = r2(addons.reduce((a, x) => a + x.price, 0));
-    const unitPrice = r2(Number(m.price) + add + addonTotal);
+    const unitPrice = r2(channelPrice(m, option, channel) + addonTotal);
+    void add;
     return {
       itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option), addons,
       sweet: String(it.sweet || '').slice(0, 30), note: String(it.note || '').slice(0, 100),

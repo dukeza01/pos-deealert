@@ -3,7 +3,8 @@
  * ข้อมูลผ่าน store.js (Firebase หรือ Demo) · วิเคราะห์ผ่าน analytics.js
  */
 import { esc, r2, money, dayKey, addDays, parseOptions, calcTotals, priceLines, itemsText, customerKey,
-  promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL, allowedToppings, optionPrices } from './core.js';
+  promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL, allowedToppings, optionPrices,
+  isDelivery, channelPrice, autoChannelPrice, channelAddonPrice, gpOf, roundUp, optKey } from './core.js';
 import { createStore, sampleMenuItems, SHOP_TOPPINGS } from './store.js';
 import { drinkArt, artBg } from './art.js';
 import { analyze, insights, toCSV, DOW } from './analytics.js';
@@ -18,7 +19,7 @@ const APP_URL = String(CONFIG.publicUrl || (location.origin + location.pathname)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const STATUS_TH = { pending: 'ค้างชำระ', paid: 'ชำระแล้ว', served: 'เสิร์ฟแล้ว', cancelled: 'ยกเลิก' };
-const METHOD_TH = { cash: 'เงินสด', promptpay: 'QR พร้อมเพย์', card: 'บัตร' };
+const METHOD_TH = { cash: 'เงินสด', promptpay: 'QR พร้อมเพย์', card: 'บัตร', platform: 'ผ่านแอป' };
 function loadLocal(k, d) { try { const v = localStorage.getItem('deealert_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
 function saveLocal(k, v) { try { localStorage.setItem('deealert_' + k, JSON.stringify(v)); } catch (e) {} }
 function toast(msg, isErr) {
@@ -76,6 +77,9 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  bike: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-8h5l3 8M10 9H8M15 9l-1-3h-2"/>',
+  store: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-5h6v5"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   del: '<path d="M20 6H9l-6 6 6 6h11z"/><path d="M12 10l4 4M16 10l-4 4"/>'
@@ -120,7 +124,7 @@ function maskId(id) { const s = String(id).replace(/\D/g, ''); return s.length >
 /* =========================================================
  *  STATE
  * ========================================================= */
-const S = { settings: {}, menu: [], cart: [], cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
+const S = { channel: loadLocal('channel', 'store'), settings: {}, menu: [], cart: [], cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
 let store, unsubOrders = null, knownPending = null;
 const menuMap = () => Object.fromEntries(S.menu.map(m => [m.id, m]));
 
@@ -152,6 +156,14 @@ const sweetList = () => String(S.settings.sweetLevels || '').split(',').map(s =>
 const defaultSweet = list => list.find(x => /ปกติ|normal/i.test(x)) || list[Math.floor((list.length - 1) / 2)] || '';
 const sweetCls = name => 'swl swl-' + Math.min(4, Math.max(0, Math.round(sweetLevel(name))));
 const sweetDots = name => { const n = Math.min(4, Math.max(0, Math.round(sweetLevel(name)))); return '<span class="sw-dots">' + [1, 2, 3, 4].map(i => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') + '</span>'; };
+/* ---- ช่องทางขาย ---- */
+const STORE_CH = { key: 'store', name: 'หน้าร้าน', color: '#0b2c5f' };
+const allChannels = () => (Array.isArray(S.settings.channels) ? S.settings.channels : []).filter(c => c && c.key);
+const channels = () => [STORE_CH, ...allChannels().filter(c => c.enabled !== false)];
+const chOf = key => (!key || key === 'store') ? STORE_CH : (allChannels().find(c => c.key === key) || { key, name: key, color: '#666', markup: 0, round: 1, gp: 0 });
+const curCh = () => MODE === 'customer' ? STORE_CH : chOf(S.channel);
+const totalsFor = (sub, disc, ch) => calcTotals(sub, disc, isDelivery(ch) ? { ...S.settings, servicePercent: 0 } : S.settings);
+const chBadge = (ch, extra = '') => '<span class="ch-badge" style="--ch:' + esc(ch.color || '#0b2c5f') + '">' + ic(isDelivery(ch) ? 'bike' : 'store') + esc(ch.name) + extra + '</span>';
 const sweetChip = name => name ? '<span class="' + sweetCls(name) + ' sw-chip">' + esc(name) + '</span>' : '';
 /** สีประจำหมวด (ตามลำดับหมวดในเมนู) */
 const catIdx = c => Math.max(0, categories().slice(1).indexOf(c)) % 6;
@@ -169,10 +181,10 @@ function thumbHtml(m, cls = 'thumb') {
 function itemCard(m, showOff) {
   const inCart = S.cart.filter(c => c.itemId === m.id).reduce((a, c) => a + c.qty, 0);
   const img = m.image ? '<img src="' + esc(m.image) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : drinkArt(m);
-  const ops = optionPrices(m);
+  const ops = optionPrices(m, curCh());
   const pills = ops.length
     ? ops.map(o => '<button class="' + optClass(o.name) + '" data-opt="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></button>').join('')
-    : '<button class="t-pill other" data-opt=""><span>ราคา</span><b>' + fmtPrice(m.price) + '</b></button>';
+    : '<button class="t-pill other" data-opt=""><span>ราคา</span><b>' + fmtPrice(channelPrice(m, '', curCh())) + '</b></button>';
   return '<div class="card' + (m.available === false && showOff ? ' off' : '') + '" data-id="' + esc(m.id) + '">' +
     '<div class="img" style="background:' + (m.image ? 'var(--cream)' : artBg(m)) + '">' + img + (inCart ? '<span class="incart">' + inCart + '</span>' : '') + '</div>' +
     '<div class="info"><div class="name">' + esc(m.name) + '</div><div class="pills">' + pills + '</div></div></div>';
@@ -200,7 +212,7 @@ function bindCards(root, onChange, quick) {
       if (!m || m.available === false) return;
       if (pill && quick) {
         const opt = pill.dataset.opt;
-        const price = opt ? (optionPrices(m).find(o => o.name === opt) || {}).price : m.price;
+        const price = channelPrice(m, opt, curCh());
         addToCart({ itemId: m.id, name: m.name, option: opt, addons: [], sweet: isDrinkMenu(m) ? defaultSweet(sweetList()) : '', note: '', qty: 1, unitPrice: r2(price) });
         card.classList.remove('bump'); void card.offsetWidth; card.classList.add('bump');
         return onChange();
@@ -216,7 +228,8 @@ function bindCards(root, onChange, quick) {
 function openItemModal(id, onDone, preset = {}) {
   const m = S.menu.find(x => x.id === id);
   if (!m || m.available === false) return;
-  const ops = optionPrices(m), tops = toppingsOf(m), sweets = isDrinkMenu(m) ? sweetList() : [];
+  const ch = curCh();
+  const ops = optionPrices(m, ch), tops = toppingsOf(m).map(t => ({ ...t, add: channelAddonPrice(t.add, ch) })), sweets = isDrinkMenu(m) ? sweetList() : [];
   const editing = preset.cartIndex != null;
   const sel = {
     option: ops.some(o => o.name === preset.option) ? preset.option : (ops[0]?.name || ''),
@@ -226,7 +239,7 @@ function openItemModal(id, onDone, preset = {}) {
   };
   const bg = modal(
     '<div class="im-head">' + (m.image ? '<img class="im-art" src="' + esc(m.image) + '" referrerpolicy="no-referrer">' : '<div class="im-art" style="background:' + artBg(m) + '">' + drinkArt(m) + '</div>') +
-      '<div class="grow"><div class="muted small">' + esc(m.category) + '</div><h3>' + esc(m.name) + '</h3><div class="im-from" id="im-unit"></div></div>' +
+      '<div class="grow"><div class="muted small">' + esc(m.category) + (isDelivery(ch) ? ' · ' + chBadge(ch, ' ราคาเดลิเวอรี่') : '') + '</div><h3>' + esc(m.name) + '</h3><div class="im-from" id="im-unit"></div></div>' +
       '<button class="btn-ghost btn-icon" onclick="closeModal()">' + ic('x') + '</button></div>' +
     (ops.length > 1 || (ops.length === 1 && ops[0].name) ? '<div class="im-sec"><div class="im-lbl">เลือกแบบ</div><div class="seg-opts" id="im-opt">' +
       ops.map(o => '<button class="' + optClass(o.name) + ' big" data-v="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>฿' + fmtPrice(o.price) + '</b></button>').join('') + '</div></div>' : '') +
@@ -237,7 +250,7 @@ function openItemModal(id, onDone, preset = {}) {
     '<div class="im-foot"><div class="qty big"><button data-q="-1">' + ic('minus') + '</button><strong id="im-qty">1</strong><button data-q="1">' + ic('plus') + '</button></div>' +
     '<button class="btn-primary btn-lg grow" id="im-add"><span>' + (editing ? 'บันทึก' : 'เพิ่มลงตะกร้า') + '</span><span id="im-price"></span></button></div>', { width: 460 });
   bg.querySelector('.modal').classList.add('item-modal');
-  const unit = () => r2(m.price + ((ops.find(o => o.name === sel.option) || {}).add || 0) + tops.filter(t => sel.addons.has(t.name)).reduce((a, t) => a + t.add, 0));
+  const unit = () => r2(channelPrice(m, sel.option, ch) + tops.filter(t => sel.addons.has(t.name)).reduce((a, t) => a + t.add, 0));
   const refresh = () => {
     bg.querySelectorAll('#im-opt button').forEach(c => c.classList.toggle('active', c.dataset.v === sel.option));
     bg.querySelectorAll('#im-sweet button').forEach(c => c.classList.toggle('active', c.dataset.v === sel.sweet));
@@ -284,19 +297,22 @@ const lineDetailHtml = it => { const t = [(it.addons || []).length ? '+ ' + it.a
   return it.sweet || t ? '<div class="small muted line-d">' + sweetChip(it.sweet) + (t ? ' ' + t : '') + '</div>' : ''; };
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
-function buildOrder({ source, table = '', customer = '', note = '', discount = 0, pay = null }) {
-  const lines = priceLines(cartPayload(), menuMap(), { toppings: S.settings.toppings });
-  const t = calcTotals(lines.reduce((a, l) => a + l.lineTotal, 0), discount, S.settings);
+function buildOrder({ source, table = '', customer = '', note = '', discount = 0, pay = null, ref = '' }) {
+  const ch = source === 'customer' ? STORE_CH : curCh();
+  const lines = priceLines(cartPayload(), menuMap(), { toppings: S.settings.toppings, channel: ch });
+  const t = totalsFor(lines.reduce((a, l) => a + l.lineTotal, 0), discount, ch);
   const o = {
     dayKey: dayKey(), source, table: String(table).slice(0, 30), customer: String(customer).slice(0, 40), customerKey: customerKey(customer),
     items: lines, itemsText: itemsText(lines), subtotal: t.subtotal, discount: t.discount, service: t.service, total: t.total,
     paymentMethod: '', received: '', change: '', status: 'pending', note: String(note).slice(0, 200)
   };
+  // ช่องทางขาย (เฉพาะออเดอร์จากพนักงาน — ออเดอร์ลูกค้าผ่าน QR = หน้าร้านเสมอ)
+  if (source !== 'customer') Object.assign(o, { channel: ch.key, channelName: ch.name, channelRef: String(ref).slice(0, 40), ...gpOf(t.total, ch) });
   if (pay) applyPay(o, pay);
   return o;
 }
 function applyPay(o, pay) {
-  const m = ['cash', 'promptpay', 'card'].includes(pay.paymentMethod) ? pay.paymentMethod : 'cash';
+  const m = ['cash', 'promptpay', 'card', 'platform'].includes(pay.paymentMethod) ? pay.paymentMethod : 'cash';
   const rec = m === 'cash' ? Number(pay.received) || 0 : o.total;
   if (m === 'cash' && rec < o.total) throw new Error('รับเงินไม่พอ');
   Object.assign(o, { paymentMethod: m, received: r2(rec), change: r2(rec - o.total), status: 'paid' });
@@ -405,6 +421,8 @@ async function changePasscode() {
 $$('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(t) {
   if (t === 'report' && !isOwner()) t = 'pos';
+  toggleCartSheet(false);
+  document.body.dataset.tab = t;
   S.tab = t;
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   $$('main .page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + t));
@@ -421,68 +439,112 @@ function renderPosGrid() {
   bindCards($('#pos-grid'), () => { renderCart(); renderPosGrid(); }, true);
 }
 function renderCart() {
+  renderChannelUI();
   $('#pos-cart').innerHTML = S.cart.length ? cartItemsHtml() : '<div class="empty">' + ic('cart') + '<br>แตะเมนูเพื่อเพิ่มรายการ</div>';
-  const t = calcTotals(cartSubtotal(), 0, S.settings);
+  const t = totalsFor(cartSubtotal(), 0, curCh());
   $('#pos-sub').textContent = money(t.subtotal);
   $('#pos-svc-row').classList.toggle('hidden', !t.service);
   $('#pos-svc-p').textContent = S.settings.servicePercent; $('#pos-svc').textContent = money(t.service);
   $('#pos-total').textContent = '฿' + money(t.total);
   $('#btn-checkout').disabled = !S.cart.length;
+  $('#btn-checkout').textContent = isDelivery(curCh()) ? 'บันทึกออเดอร์ ' + curCh().name : 'ชำระเงิน';
+  renderCartBar();
+}
+/* ---- มือถือ: แถบตะกร้าด้านล่าง + ตะกร้าแบบเลื่อนขึ้น ---- */
+function renderCartBar() {
+  const n = S.cart.reduce((a, c) => a + c.qty, 0);
+  document.body.classList.toggle('cart-has', n > 0);
+  $('#cb-n').textContent = n;
+  $('#cb-label').textContent = 'ดูตะกร้า' + (isDelivery(curCh()) ? ' · ' + curCh().name : '');
+  $('#cb-total').textContent = '฿' + money(totalsFor(cartSubtotal(), 0, curCh()).total);
+  if (!n) toggleCartSheet(false);
+}
+function toggleCartSheet(on) { document.body.classList.toggle('sheet-open', !!on); }
+/** ปุ่มเลือกช่องทาง + สีตะกร้า + แถบเตือนราคา */
+function renderChannelUI() {
+  const ch = curCh(), list = channels();
+  if (!list.some(c => c.key === S.channel)) S.channel = 'store';
+  $('#ch-switch').classList.toggle('hidden', list.length < 2);
+  $('#ch-switch').innerHTML = list.map(c => '<button class="' + (c.key === S.channel ? 'active' : '') + '" data-ch="' + esc(c.key) + '" style="--ch:' + esc(c.color || '#0b2c5f') + '">' + ic(isDelivery(c) ? 'bike' : 'store') + esc(c.name) + '</button>').join('');
+  $('#ch-switch').querySelectorAll('button').forEach(b => b.onclick = () => setChannel(b.dataset.ch));
+  document.body.style.setProperty('--ch', ch.color || '#0b2c5f');
+  document.body.classList.toggle('ch-delivery', isDelivery(ch));
+  $('#ch-banner').classList.toggle('hidden', !isDelivery(ch));
+  if (isDelivery(ch)) $('#ch-banner').innerHTML = ic('bike') + '<b>กำลังขายราคา ' + esc(ch.name) + '</b><span>ราคาบนการ์ดเป็นราคาเดลิเวอรี่ · GP ' + (Number(ch.gp) || 0) + '%</span><button class="btn-ghost small" onclick="setChannel(\'store\')">กลับหน้าร้าน</button>';
+  $('#pos-table').placeholder = isDelivery(ch) ? 'เลขออเดอร์ในแอป ' + ch.name : 'โต๊ะ / ชื่อเรียก';
+  $('#pos-customer').classList.toggle('hidden', isDelivery(ch));
+}
+/** เปลี่ยนช่องทาง → คำนวณราคาในตะกร้าใหม่ */
+function setChannel(key) {
+  if (key === S.channel) return;
+  S.channel = key; saveLocal('channel', key);
+  const ch = curCh(), mm = menuMap();
+  S.cart = S.cart.map(c => {
+    try { const l = priceLines([{ itemId: c.itemId, option: c.option, addons: (c.addons || []).map(a => a.name), qty: c.qty }], mm, { requireAvailable: false, toppings: S.settings.toppings, channel: ch })[0];
+      return { ...c, unitPrice: l.unitPrice, addons: l.addons }; } catch (e) { return c; }
+  });
+  renderPos();
+  if (S.cart.length) toast('เปลี่ยนเป็นราคา ' + ch.name + ' แล้ว');
 }
 function resetPosInputs() { S.cart = []; $('#pos-table').value = ''; $('#pos-customer').value = ''; renderCart(); }
 function clearCart() { if (S.cart.length && !confirm('ล้างรายการทั้งหมด?')) return; resetPosInputs(); }
 async function holdOrder() {
   if (!S.cart.length) return toast('ยังไม่มีรายการ', true);
-  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: $('#pos-table').value, customer: $('#pos-customer').value })));
+  const del = isDelivery(curCh());
+  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: del ? '' : $('#pos-table').value, ref: del ? $('#pos-table').value : '', customer: del ? '' : $('#pos-customer').value })));
   resetPosInputs(); toast('พักบิลแล้ว คิว #' + o.queue);
 }
 
 /* ---------------- Payment ---------------- */
 function openPayNew() {
   if (!S.cart.length) return;
-  const table = $('#pos-table').value, customer = $('#pos-customer').value;
+  const ch = curCh(), del = isDelivery(ch);
+  const table = del ? '' : $('#pos-table').value, ref = del ? $('#pos-table').value.trim() : '', customer = del ? '' : $('#pos-customer').value;
   let draft;
-  try { draft = buildOrder({ source: 'pos', table, customer }); } catch (e) { return toast(e.message, true); }
-  openPayModal({ subtotal: draft.subtotal, title: 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
-    const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table, customer, discount: pay.discount, pay })));
+  try { draft = buildOrder({ source: 'pos', table, customer, ref }); } catch (e) { return toast(e.message, true); }
+  openPayModal({ subtotal: draft.subtotal, ch, ref, title: del ? 'บันทึกออเดอร์ ' + esc(ch.name) + (ref ? ' · #' + esc(ref) : '') : 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
+    const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table, customer, ref: pay.ref != null ? pay.ref : ref, discount: pay.discount, pay })));
     resetPosInputs(); return o;
   }});
 }
 /** ออเดอร์ค้างชำระ: คำนวณราคาใหม่จากเมนูปัจจุบัน (กันราคาจากเครื่องลูกค้า) */
 function repriced(o) {
-  const mm = menuMap();
+  const mm = menuMap(), ch = chOf(o.channel);
   const lines = o.items.map(it => {
     if (!mm[it.itemId]) return it;
-    try { return priceLines([it], mm, { requireAvailable: false, toppings: S.settings.toppings })[0]; } catch (e) { return it; }
+    try { return priceLines([it], mm, { requireAvailable: false, toppings: S.settings.toppings, channel: ch })[0]; } catch (e) { return it; }
   });
   return { lines, subtotal: r2(lines.reduce((a, l) => a + l.lineTotal, 0)) };
 }
 function openPayExisting(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
-  const rp = repriced(o);
-  openPayModal({ subtotal: rp.subtotal, title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : ''),
+  const rp = repriced(o), ch = chOf(o.channel);
+  openPayModal({ subtotal: rp.subtotal, ch, ref: o.channelRef || '', title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : '') + (isDelivery(ch) ? ' · ' + esc(ch.name) : ''),
     warn: Math.abs(rp.subtotal - o.subtotal) > 0.001 ? 'ราคาถูกปรับตามเมนูปัจจุบัน (เดิม ฿' + money(o.subtotal) + ')' : '',
     onConfirm: async pay => {
-      const t = calcTotals(rp.subtotal, pay.discount, S.settings);
+      const t = totalsFor(rp.subtotal, pay.discount, ch);
       const patch = applyPay({ items: rp.lines, itemsText: itemsText(rp.lines), subtotal: t.subtotal, discount: t.discount, service: t.service, total: t.total }, pay);
+      if (o.channel) Object.assign(patch, gpOf(t.total, ch), pay.ref != null ? { channelRef: pay.ref } : {});
       await run(() => store.updateOrder(id, patch));
       return { ...o, ...patch, paidAt: new Date().toLocaleString('sv-SE').slice(0, 19) };
     }});
 }
 function openPayModal(ctx) {
-  let method = 'cash', received = 0;
+  const del = isDelivery(ctx.ch);
+  let method = del ? 'platform' : 'cash', received = 0;
   const bg = modal(head(ctx.title) +
     (ctx.warn ? '<div class="note-warn">' + esc(ctx.warn) + '</div>' : '') +
     '<div class="sumrow"><span>รวม</span><span>฿' + money(ctx.subtotal) + '</span></div>' +
     '<div class="row" style="margin:6px 0"><span class="grow muted small">ส่วนลด (บาท หรือ %)</span><input id="pm-disc" placeholder="0 หรือ 10%" style="width:130px;text-align:right"></div>' +
     '<div class="sumrow small" id="pm-extra"></div>' +
     '<div class="sumrow total"><span>ยอดชำระ</span><span id="pm-total"></span></div>' +
-    '<div class="pay-tabs"><button data-m="cash">' + ic('cash') + 'เงินสด</button><button data-m="promptpay">' + ic('qr') + 'QR โอนเงิน</button><button data-m="card">' + ic('card') + 'บัตร</button></div>' +
-    '<div id="pm-body"></div><button class="btn-ok btn-lg" style="width:100%;margin-top:14px" id="pm-ok">ยืนยันชำระเงิน</button>', { sticky: true });
+    (del ? '<div class="pay-tabs one"><button data-m="platform" style="--ch:' + esc(ctx.ch.color) + '">' + ic('bike') + 'ลูกค้าชำระผ่านแอป ' + esc(ctx.ch.name) + '</button></div>'
+      : '<div class="pay-tabs"><button data-m="cash">' + ic('cash') + 'เงินสด</button><button data-m="promptpay">' + ic('qr') + 'QR โอนเงิน</button><button data-m="card">' + ic('card') + 'บัตร</button></div>') +
+    '<div id="pm-body"></div><button class="btn-ok btn-lg" style="width:100%;margin-top:14px" id="pm-ok">' + (del ? 'บันทึกออเดอร์ (ลูกค้าชำระผ่านแอปแล้ว)' : 'ยืนยันชำระเงิน') + '</button>', { sticky: true });
   const totals = () => {
     const raw = bg.querySelector('#pm-disc').value.trim();
     const d = /%$/.test(raw) ? r2(ctx.subtotal * (parseFloat(raw) || 0) / 100) : (parseFloat(raw) || 0);
-    return calcTotals(ctx.subtotal, d, S.settings);
+    return totalsFor(ctx.subtotal, d, ctx.ch);
   };
   const drawChange = () => {
     const el = bg.querySelector('#pm-change'); if (!el) return;
@@ -506,6 +568,11 @@ function openPayModal(ctx) {
         setTimeout(() => body.querySelector('#pm-recv')?.focus(), 50);
       }
       drawChange();
+    } else if (method === 'platform') {
+      const g = gpOf(t.total, ctx.ch);
+      if (!keep || !body.querySelector('#pm-ref')) body.innerHTML = '<label>เลขออเดอร์ในแอป ' + esc(ctx.ch.name) + ' <span class="muted">(ไม่บังคับ)</span></label><input id="pm-ref" value="' + esc(ctx.ref || '') + '" placeholder="เช่น GF-123 / LM-456">' +
+        '<div class="gp-box" id="pm-gp"></div>';
+      body.querySelector('#pm-gp').innerHTML = '<div class="sumrow"><span>ยอดขายในแอป</span><b>฿' + money(t.total) + '</b></div><div class="sumrow"><span>หัก GP ' + g.gpPercent + '%</span><span>-฿' + money(g.gpAmount) + '</span></div><div class="sumrow net"><span>ร้านได้รับสุทธิ</span><b>฿' + money(g.net) + '</b></div>';
     } else if (method === 'promptpay') {
       body.innerHTML = payQrBox(t.total) + '<p class="small muted" style="text-align:center">ตรวจสอบยอดเงินเข้าก่อนกดยืนยัน</p>';
     } else body.innerHTML = '<p class="muted" style="text-align:center;padding:20px 0">รูดบัตรที่เครื่อง EDC แล้วกดยืนยัน</p>';
@@ -517,7 +584,7 @@ function openPayModal(ctx) {
     if (method === 'cash' && received < t.total) return toast('รับเงินไม่พอ', true);
     const btn = bg.querySelector('#pm-ok'); btn.disabled = true;
     try {
-      const order = await ctx.onConfirm({ paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount });
+      const order = await ctx.onConfirm({ paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount, ref: bg.querySelector('#pm-ref') ? bg.querySelector('#pm-ref').value.trim() : null });
       closeModal(bg); showReceipt(order);
       if (loadLocal('autoPrint', false)) printReceipt(order);
     } catch (e) { btn.disabled = false; }
@@ -541,7 +608,8 @@ function receiptHtml(o) {
     '<div class="c">คิว</div><div class="c queue">' + esc(o.queue) + '</div>' +
     '<table><tr><td>เลขที่</td><td class="right">' + esc(o.dayKey.replace(/-/g, '').slice(2) + '-' + String(o.queue).padStart(4, '0')) + '</td></tr>' +
     '<tr><td>วันที่</td><td class="right">' + esc(o.paidAt || o.createdAt) + '</td></tr>' +
-    (o.table ? '<tr><td>โต๊ะ/ชื่อ</td><td class="right">' + esc(o.table) + '</td></tr>' : '') + '</table><hr><table>' + lines + '</table><hr><table>' +
+    (o.table ? '<tr><td>โต๊ะ/ชื่อ</td><td class="right">' + esc(o.table) + '</td></tr>' : '') +
+    (o.channel && o.channel !== 'store' ? '<tr><td>ช่องทาง</td><td class="right"><b>' + esc(o.channelName || chOf(o.channel).name) + (o.channelRef ? ' #' + esc(o.channelRef) : '') + '</b></td></tr>' : '') + '</table><hr><table>' + lines + '</table><hr><table>' +
     '<tr><td>รวม</td><td class="right">' + money(o.subtotal) + '</td></tr>' +
     (Number(o.discount) ? '<tr><td>ส่วนลด</td><td class="right">-' + money(o.discount) + '</td></tr>' : '') +
     (Number(o.service) ? '<tr><td>Service ' + esc(s.servicePercent) + '%</td><td class="right">' + money(o.service) + '</td></tr>' : '') +
@@ -597,19 +665,21 @@ function renderOrderFilters() {
   $('#ord-filters').innerHTML = f.map(([k, t]) => '<span class="chip st-chip st-' + k + (S.ordFilter === k ? ' active' : '') + '" data-k="' + k + '">' + ic(STATUS_IC[k]) + t + ' <span class="cnt">' + cnt(k) + '</span></span>').join('');
   $('#ord-filters').querySelectorAll('.chip').forEach(c => c.onclick = () => { S.ordFilter = c.dataset.k; renderOrders(); });
 }
-const METHOD_CLS = { cash: 'm-cash', promptpay: 'm-qr', card: 'm-card' };
+const METHOD_CLS = { cash: 'm-cash', promptpay: 'm-qr', card: 'm-card', platform: 'm-app' };
 function renderOrders() {
   renderOrderFilters();
   const list = S.orders.filter(o => S.ordFilter === 'all' || o.status === S.ordFilter);
   $('#ord-list').innerHTML = list.length ? list.map(o => {
-    const who = o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
-    return '<div class="ocard st-' + o.status + '" data-oid="' + o.id + '">' +
+    const och = chOf(o.channel), odel = isDelivery(och);
+    const who = odel ? och.name + (o.channelRef ? ' #' + o.channelRef : '') : o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
+    return '<div class="ocard st-' + o.status + (odel ? ' is-delivery' : '') + '" data-oid="' + o.id + '" style="--ch:' + esc(och.color || '#0b2c5f') + '">' +
       '<div class="oc-head"><div class="q">#' + o.queue + '</div><div class="grow"><div class="oc-who">' + esc(who) + '</div>' +
-        '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
+        '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (odel ? chBadge(och) : o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
         '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
       '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') +
         lineDetailHtml(it) + '</div></li>').join('') + '</ul>' +
       (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
+      (odel && o.status !== 'cancelled' && o.gpAmount != null ? '<div class="oc-gp">หัก GP ' + (o.gpPercent || 0) + '% · ร้านได้สุทธิ <b>฿' + money(o.net) + '</b></div>' : '') +
       '<div class="oc-total"><span class="grow">ยอดรวม</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
       '<div class="acts">' +
         (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">' + ic('cash') + 'รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
@@ -643,7 +713,7 @@ const NOTIF_TYPE = {
   info: { icon: 'bell',  cls: 'n-info', label: 'แจ้งเตือน' }
 };
 let titleTimer = null; const baseTitle = () => S.settings.shopName || 'Dee Alert POS';
-function orderWho(o) { return o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน'); }
+function orderWho(o) { if (isDelivery(chOf(o.channel))) return chOf(o.channel).name + (o.channelRef ? ' #' + o.channelRef : ''); return o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน'); }
 function orderSummary(o) { return o.items.map(it => it.name + (it.option ? ' (' + it.option + ')' : '') + ' ×' + it.qty).join(', '); }
 
 /** เพิ่มการแจ้งเตือน */
@@ -751,16 +821,19 @@ function renderMenuTable() {
   $('#menu-table').innerHTML = S.menu.length ? cats.map(c => '<tr class="grp cat-' + catIdx(c) + '"><td colspan="7"><span class="cat-bar"></span>' + esc(c) + ' <span class="muted small">' + S.menu.filter(m => m.category === c).length + ' เมนู</span></td></tr>' +
     S.menu.filter(m => m.category === c).map(m => {
       const ops = optionPrices(m);
-      return '<tr' + (m.available === false ? ' class="dim"' : '') + '><td>' + thumbHtml(m) + '</td>' +
+      return '<tr data-edit="' + esc(m.id) + '"' + (m.available === false ? ' class="dim"' : '') + '><td>' + thumbHtml(m) + '</td>' +
         '<td><strong>' + esc(m.name) + '</strong></td><td class="small muted">' + esc(m.category) + '</td>' +
-        '<td><div class="pills static">' + (ops.length ? ops.map(o => '<span class="' + optClass(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></span>').join('') : '<span class="t-pill other"><b>฿' + fmtPrice(m.price) + '</b></span>') + '</div></td>' +
+        '<td><div class="pills static">' + (ops.length ? ops.map(o => '<span class="' + optClass(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></span>').join('') : '<span class="t-pill other"><b>฿' + fmtPrice(m.price) + '</b></span>') + '</div>' +
+          channels().filter(isDelivery).map(c => '<div class="dl-price" style="--ch:' + esc(c.color) + '"><i></i>' + esc(c.name) + ' ' + (ops.length ? ops.map(o => fmtPrice(channelPrice(m, o.name, c))).join(' / ') : fmtPrice(channelPrice(m, '', c))) + (m.channelPrices && m.channelPrices[c.key] && Object.keys(m.channelPrices[c.key]).length ? ' <span class="muted">(กำหนดเอง)</span>' : '') + '</div>').join('') + '</td>' +
         '<td class="small">' + (toppingsOf(m).map(t => esc(t.name)).join(', ') || '<span class="muted">—</span>') + '</td>' +
         '<td><label class="toggle"><input type="checkbox" ' + (m.available !== false ? 'checked' : '') + ' onchange="toggleAvail(\'' + esc(m.id) + '\',this.checked)"><span></span>' + (m.available !== false ? 'ขาย' : 'หมด') + '</label></td>' +
         '<td class="right owner-only" style="white-space:nowrap"><button class="btn-ghost btn-icon" title="แก้ไข" onclick="openMenuForm(\'' + esc(m.id) + '\')">' + ic('edit') + '</button> <button class="btn-ghost btn-icon" title="ลบ" onclick="delMenu(\'' + esc(m.id) + '\')">' + ic('trash') + '</button></td></tr>';
     }).join('')).join('')
     : '<tr><td colspan="7" class="empty">ยังไม่มีเมนู · กด "นำเข้าเมนูจากป้ายร้าน" เพื่อใส่เมนู Dee Alert ทั้งหมด</td></tr>';
+  // แตะแถวเพื่อแก้ไข (เจ้าของ) — สะดวกบนมือถือ
+  if (isOwner()) $$('#menu-table tr[data-edit]').forEach(tr => tr.onclick = e => { if (!e.target.closest('label, button, input')) openMenuForm(tr.dataset.edit); });
 }
-const cleanMenu = m => ({ id: m.id, name: m.name, category: m.category, price: Number(m.price) || 0, options: m.options || '', addons: m.addons == null ? null : m.addons, image: m.image || '', available: m.available !== false, sort: Number(m.sort) || 0 });
+const cleanMenu = m => ({ id: m.id, name: m.name, category: m.category, price: Number(m.price) || 0, options: m.options || '', channelPrices: m.channelPrices || {}, addons: m.addons == null ? null : m.addons, image: m.image || '', available: m.available !== false, sort: Number(m.sort) || 0 });
 async function toggleAvail(id, on) { await run(() => store.setMenuAvailable(id, on)); }
 async function delMenu(id) {
   const m = S.menu.find(x => x.id === id);
@@ -812,11 +885,27 @@ function openMenuForm(id) {
       '<label class="price-row other" id="mf-single-row"><span class="pn">ราคาเดียว</span><span class="baht">฿</span><input type="number" min="0" step="1" id="mf-price" value="' + (ops.length ? '' : esc(m.price)) + '" placeholder="สำหรับเมนูที่ไม่มีร้อน/เย็น"></label>' +
     '</div>' +
     '<details class="adv"' + (extra.length ? ' open' : '') + '><summary>ตัวเลือกอื่น (ขั้นสูง)</summary><input id="mf-extra" value="' + esc(extra.map(o => o.name + ':' + o.price).join(', ')) + '" placeholder="เช่น แก้วใหญ่:60, แก้วเล็ก:45 (ราคาต่อแก้ว)"></details>' +
+    (channels().some(isDelivery) ? '<div class="im-lbl" style="margin-top:16px">ราคาเดลิเวอรี่ <span class="muted">(เว้นว่าง = คำนวณอัตโนมัติจาก % ในหน้าตั้งค่า)</span></div><div id="mf-dl" class="dl-form"></div>' : '') +
     (allTops.length ? '<div class="im-lbl" style="margin-top:14px">ท็อปปิ้งที่เลือกได้</div><div class="tops compact" id="mf-tops">' + allTops.map(t => '<button type="button" data-v="' + esc(t.name) + '" class="' + (curTops.has(t.name) ? 'active' : '') + '"><span class="tick">' + ic('check') + '</span><span class="grow">' + esc(t.name) + '</span><b>+฿' + fmtPrice(t.add) + '</b></button>').join('') + '</div>' : '') +
     '<div class="row" style="margin-top:14px"><label class="toggle"><input type="checkbox" id="mf-av"' + (m.available !== false ? ' checked' : '') + '><span></span>เปิดขาย</label><span class="grow"></span>' +
       '<span class="small muted">ลำดับ</span><input id="mf-sort" type="number" value="' + esc(m.sort) + '" style="width:80px"></div>' +
-    '<button class="btn-primary btn-lg" style="width:100%;margin-top:16px" id="mf-save">บันทึก</button>', { sticky: true, width: 560 });
+    '<div class="row" style="margin-top:16px">' + (id ? '<button class="btn-bad" id="mf-del">' + ic('trash') + 'ลบเมนู</button>' : '') + '<button class="btn-primary btn-lg grow" id="mf-save">บันทึก</button></div>', { sticky: true, width: 560 });
   const $m = s => bg.querySelector(s);
+  const dlDraft = JSON.parse(JSON.stringify(m.channelPrices || {}));
+  /** แถวราคาหน้าร้านปัจจุบันในฟอร์ม → [{name, price}] ('-' = ราคาเดียว) */
+  const formRows = () => {
+    const rows = TEMPS_FORM.filter(t => $m('[data-t="' + t + '"]').checked).map(t => ({ name: t, price: Number($m('[data-p="' + t + '"]').value) || 0 }));
+    parseOptions($m('#mf-extra').value).forEach(o => rows.push({ name: o.name, price: o.add }));
+    return rows.length ? rows : [{ name: '', price: Number($m('#mf-price').value) || 0 }];
+  };
+  const renderDl = () => {
+    const box = $m('#mf-dl'); if (!box) return;
+    const rows = formRows();
+    box.innerHTML = channels().filter(isDelivery).map(c => '<div class="dl-row" style="--ch:' + esc(c.color) + '"><span class="dl-name">' + ic('bike') + esc(c.name) + '<small>+' + (Number(c.markup) || 0) + '%</small></span>' +
+      rows.map(r => { const k = optKey(r.name), auto = roundUp(r.price * (1 + (Number(c.markup) || 0) / 100), Number(c.round) || 1), v = (dlDraft[c.key] || {})[k];
+        return '<label class="dl-cell ' + (TEMP_CLASS[r.name] || 'other') + '"><span>' + esc(r.name || 'ราคา') + '</span><input type="number" min="0" step="1" data-ch="' + esc(c.key) + '" data-k="' + esc(k) + '" value="' + (v != null && v !== '' ? v : '') + '" placeholder="' + (r.price ? auto : '') + '"></label>'; }).join('') + '</div>').join('');
+    box.querySelectorAll('input').forEach(inp => inp.oninput = () => { const c = inp.dataset.ch, k = inp.dataset.k; dlDraft[c] = dlDraft[c] || {}; if (inp.value === '') delete dlDraft[c][k]; else dlDraft[c][k] = Number(inp.value); });
+  };
   const draft = () => ({ name: $m('#mf-name').value || 'เมนู', category: $m('#mf-cat').value, options: TEMPS_FORM.filter(t => $m('[data-t="' + t + '"]').checked).join(',') });
   const prev = () => { $m('#mf-prev').innerHTML = image ? '<img src="' + esc(image) + '" referrerpolicy="no-referrer">' : drinkArt(draft()); $m('#mf-prev').style.background = image ? 'var(--cream)' : artBg(draft()); };
   const sync = () => {
@@ -824,13 +913,15 @@ function openMenuForm(id) {
     $m('#mf-single-row').classList.toggle('hidden', !!any);
     TEMPS_FORM.forEach(t => { const on = $m('[data-t="' + t + '"]').checked; $m('[data-p="' + t + '"]').disabled = !on; $m('[data-t="' + t + '"]').closest('.price-row').classList.toggle('on', on); });
     $$('#mf-catpick .chip').forEach(c => c.classList.toggle('active', c.dataset.c === $m('#mf-cat').value.trim()));
-    prev();
+    prev(); renderDl();
   };
+  bg.querySelectorAll('[data-p], #mf-price').forEach(i => i.addEventListener('input', renderDl));
   bg.querySelectorAll('[data-t]').forEach(cb => cb.onchange = () => { if (cb.checked && !$m('[data-p="' + cb.dataset.t + '"]').value) { const first = TEMPS_FORM.map(t => $m('[data-p="' + t + '"]').value).find(Boolean); $m('[data-p="' + cb.dataset.t + '"]').value = first || ''; } sync(); });
   $$('#mf-catpick .chip').forEach(c => c.onclick = () => { $m('#mf-cat').value = c.dataset.c; sync(); });
   bg.querySelectorAll('#mf-tops button').forEach(b => b.onclick = () => b.classList.toggle('active'));
   ['#mf-name', '#mf-cat', '#mf-extra'].forEach(s => $m(s).addEventListener('input', sync));
   $m('#mf-rmimg').onclick = () => { image = ''; prev(); };
+  if ($m('#mf-del')) $m('#mf-del').onclick = async () => { if (!confirm('ลบเมนู "' + m.name + '" ?')) return; await run(() => store.deleteMenuItem(id)); closeModal(bg); toast('ลบเมนูแล้ว'); };
   $m('#mf-file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { image = await run(() => resizeImage(f, 480, 'image/webp', 0.8)); prev(); } catch (err) {} };
   $m('#mf-save').onclick = async () => {
     const name = $m('#mf-name').value.trim();
@@ -847,7 +938,10 @@ function openMenuForm(id) {
       price = Number($m('#mf-price').value);
       if ($m('#mf-price').value === '' || !(price >= 0)) return toast('กรุณาใส่ราคา', true);
     }
-    const item = { name, category: $m('#mf-cat').value.trim() || 'อื่นๆ', price, options, image,
+    const keys = formRows().map(r => optKey(r.name));
+    const channelPrices = {};
+    Object.entries(dlDraft).forEach(([c, mp]) => { const keep = Object.fromEntries(Object.entries(mp || {}).filter(([k, v]) => keys.includes(k) && v !== '' && Number(v) >= 0)); if (Object.keys(keep).length) channelPrices[c] = keep; });
+    const item = { name, category: $m('#mf-cat').value.trim() || 'อื่นๆ', price, options, image, channelPrices,
       addons: allTops.length ? [...bg.querySelectorAll('#mf-tops button.active')].map(b => b.dataset.v).join(', ') : (m.addons == null ? null : m.addons),
       available: $m('#mf-av').checked, sort: Number($m('#mf-sort').value) || 0 };
     if (id) item.id = id;
@@ -901,6 +995,38 @@ function renderSettings() {
   $('#auto-lock').value = String(loadLocal('autoLock', 15)); $('#auto-lock').onchange = e => { saveLocal('autoLock', Number(e.target.value)); armAutoLock(); };
   $('#demo-panel').classList.toggle('hidden', store.mode !== 'demo');
   renderPayQrPanel();
+  renderChannelsPanel();
+}
+/* ---- ตั้งค่าช่องทางเดลิเวอรี่ ---- */
+let chDraft = null;
+function renderChannelsPanel() {
+  chDraft = chDraft || JSON.parse(JSON.stringify(allChannels()));
+  const sample = S.menu.filter(m => m.available !== false).slice(0, 4);
+  $('#channels-panel').innerHTML = '<div class="ch-edit">' + chDraft.map((c, i) =>
+    '<div class="ch-card' + (c.enabled === false ? ' off' : '') + '" style="--ch:' + esc(c.color || '#666') + '">' +
+      '<div class="ch-card-h"><label class="toggle"><input type="checkbox" data-i="' + i + '" data-f="enabled"' + (c.enabled !== false ? ' checked' : '') + '><span></span></label>' +
+        '<input class="ch-nm" data-i="' + i + '" data-f="name" value="' + esc(c.name) + '"><input type="color" data-i="' + i + '" data-f="color" value="' + esc(c.color || '#666666') + '" title="สีป้าย">' +
+        (['grab', 'lineman'].includes(c.key) ? '' : '<button class="btn-ghost btn-icon" data-del="' + i + '" title="ลบช่องทาง">' + ic('trash') + '</button>') + '</div>' +
+      '<div class="ch-fields">' +
+        '<label>บวกราคา<span class="inp-suf"><input type="number" min="0" max="200" step="1" data-i="' + i + '" data-f="markup" value="' + (Number(c.markup) || 0) + '"><i>%</i></span></label>' +
+        '<label>ปัดขึ้นทีละ<select data-i="' + i + '" data-f="round">' + [1, 5, 10].map(r => '<option value="' + r + '"' + (Number(c.round) === r ? ' selected' : '') + '>' + r + ' บาท</option>').join('') + '</select></label>' +
+        '<label>GP ที่แอปหัก<span class="inp-suf"><input type="number" min="0" max="100" step="0.5" data-i="' + i + '" data-f="gp" value="' + (Number(c.gp) || 0) + '"><i>%</i></span></label>' +
+      '</div>' +
+      (sample.length ? '<div class="ch-prev">' + sample.map(m => '<span>' + esc(m.name) + ' <b>' + (optionPrices(m).length ? optionPrices(m).map(o => fmtPrice(o.price) + '→' + fmtPrice(channelPrice(m, o.name, c))).join(' / ') : fmtPrice(m.price) + '→' + fmtPrice(channelPrice(m, '', c))) + '</b></span>').join('') + '</div>' : '') +
+    '</div>').join('') + '</div>' +
+    '<div class="row" style="margin-top:12px;flex-wrap:wrap"><button id="ch-add">' + ic('plus') + 'เพิ่มช่องทาง (เช่น ShopeeFood, Robinhood)</button><span class="grow"></span><button class="btn-primary" id="ch-save">บันทึกราคาเดลิเวอรี่</button></div>';
+  $$('#channels-panel [data-f]').forEach(inp => inp.addEventListener(inp.type === 'checkbox' || inp.tagName === 'SELECT' || inp.type === 'color' ? 'change' : 'input', () => {
+    const c = chDraft[Number(inp.dataset.i)], f = inp.dataset.f;
+    c[f] = inp.type === 'checkbox' ? inp.checked : ['markup', 'round', 'gp'].includes(f) ? Number(inp.value) || 0 : inp.value;
+    if (f !== 'name') renderChannelsPanel();
+  }));
+  $$('#channels-panel [data-del]').forEach(b => b.onclick = () => { chDraft.splice(Number(b.dataset.del), 1); renderChannelsPanel(); });
+  $('#ch-add').onclick = () => { chDraft.push({ key: 'ch' + Date.now().toString(36), name: 'ช่องทางใหม่', enabled: true, markup: 25, round: 5, gp: 25, color: '#ee4d2d' }); renderChannelsPanel(); };
+  $('#ch-save').onclick = async () => {
+    if (chDraft.some(c => !String(c.name).trim())) return toast('ใส่ชื่อช่องทางให้ครบ', true);
+    await run(() => store.saveSettings({ channels: chDraft.map(c => ({ ...c, name: String(c.name).trim() })) }));
+    chDraft = null; toast('บันทึกราคาเดลิเวอรี่แล้ว'); renderChannelsPanel();
+  };
 }
 async function saveSettingsForm() {
   const obj = {}; SETTING_FIELDS.forEach(([k]) => obj[k] = $('#st-' + k).value.trim());
@@ -1038,7 +1164,12 @@ function renderReport() {
       stat('จำนวนบิล', a.kpi.count.toLocaleString(), 'เฉลี่ย ' + money(a.kpi.avg) + ' บาท/บิล', 'amber', 'receipt') +
       stat('เฉลี่ยต่อวัน', '฿' + money(a.kpi.perDay), Math.round(a.kpi.count / Math.max(1, a.kpi.days)) + ' บิล/วัน', 'green', 'chart') +
       stat('เครื่องดื่มที่ขาย', a.kpi.cups.toLocaleString() + ' แก้ว', 'สินค้าทั้งหมด ' + a.kpi.items.toLocaleString() + ' ชิ้น', 'coffee', 'cup') +
+      (a.kpi.gp ? stat('ยอดสุทธิหลังหัก GP', '฿' + money(a.kpi.net), 'GP เดลิเวอรี่ -฿' + money(a.kpi.gp), 'teal', 'bike') : '') +
     '</div>' +
+    (a.channels.some(c => c.key !== 'store') ? (() => { const mx = Math.max(1, ...a.channels.map(c => c.gross));
+      return '<div class="panel acc-teal" style="overflow-x:auto"><h3>' + ic('bike') + 'ยอดขายตามช่องทาง</h3><table class="list ch-table"><thead><tr><th>ช่องทาง</th><th class="right">บิล</th><th style="width:28%">สัดส่วน</th><th class="right">ยอดขาย</th><th class="right">GP</th><th class="right">ร้านได้สุทธิ</th></tr></thead><tbody>' +
+        a.channels.map(c => { const ch = chOf(c.key); return '<tr><td>' + chBadge({ ...ch, name: c.name }) + '</td><td class="right num">' + c.orders + '</td><td><span class="mini"><i style="width:' + (c.gross / mx * 100) + '%;background:' + esc(ch.color || '#0b2c5f') + '"></i></span><span class="small muted">' + c.share + '%</span></td><td class="right num">฿' + money(c.gross) + '</td><td class="right num" style="color:var(--bad)">' + (c.gp ? '-฿' + money(c.gp) : '—') + '</td><td class="right num"><b>฿' + money(c.net) + '</b></td></tr>'; }).join('') +
+        '</tbody></table></div>'; })() : '') +
     (ins.length ? '<div class="panel insights acc-amber"><h3>' + ic('bulb') + 'สรุปสำหรับร้าน</h3><ul>' + ins.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
 
     '<div class="grid2">' +
@@ -1190,7 +1321,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet });
 hydrateIcons();
 
 (async function init() {

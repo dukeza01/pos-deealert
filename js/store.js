@@ -15,6 +15,11 @@ export const DEFAULT_SETTINGS = {
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
   sweetLevels: 'ไม่หวาน,หวานน้อย,หวาน 50%,หวานปกติ,หวานมาก',
   toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
+  /** ช่องทางเดลิเวอรี่: markup = บวกราคาจากหน้าร้าน %, round = ปัดขึ้นทีละกี่บาท, gp = ค่าธรรมเนียมแอป % (ปรับตามสัญญาจริงของร้าน) */
+  channels: [
+    { key: 'grab', name: 'Grab', enabled: true, markup: 30, round: 5, gp: 30, color: '#00b14f' },
+    { key: 'lineman', name: 'LINE MAN', enabled: true, markup: 30, round: 5, gp: 30, color: '#0b9b4a' }
+  ],
   logoUrl: '', receiptLogo: 'on',
   payQrMode: 'promptpay',   // promptpay | image-amount | image
   payQrImage: '', payQrPayload: '', payQrLabel: ''
@@ -286,15 +291,21 @@ function seed(db, days) {
         const qty = rnd() < 0.12 ? 2 : 1;
         items.push({ itemId: m.id, name: m.name, category: m.category, option: opt, temp: tempOf(opt), addons, sweet: '', note: '', qty, unitPrice: m.price + add, lineTotal: (m.price + add) * qty });
       }
-      const sub = items.reduce((a, x) => a + x.lineTotal, 0);
+      let sub = items.reduce((a, x) => a + x.lineTotal, 0);
       const disc = rnd() < 0.05 ? 10 : 0;
-      const method = pick(['promptpay', 'cash', 'card'], [6, 3, 1]);
+      const chs = (db.settings.channels || DEFAULT_SETTINGS.channels).filter(c => c.enabled !== false);
+      const dch = chs.length && rnd() < 0.25 ? pick(chs, chs.map(() => 1)) : null;
+      if (dch) items.forEach(it => { const up = Math.ceil(it.unitPrice * (1 + dch.markup / 100) / (dch.round || 1) - 1e-9) * (dch.round || 1); it.unitPrice = up; it.lineTotal = up * it.qty; });
+      sub = items.reduce((a, x) => a + x.lineTotal, 0);
+      const method = dch ? 'platform' : pick(['promptpay', 'cash', 'card'], [6, 3, 1]);
       const q = (db.counters[key] || 0) + 1; db.counters[key] = q;
       db.orders['S' + key.replace(/-/g, '') + q] = {
         dayKey: key, queue: q, createdAtMs: t.getTime(), paidAtMs: t.getTime() + 60000, source: rnd() < 0.3 ? 'customer' : 'pos',
         table: '', customer: reg ? reg.name + ' ' + reg.phone : '', customerKey: reg ? customerKey(reg.phone) : '',
         items, itemsText: itemsText(items), subtotal: sub, discount: disc, service: 0, total: r2(sub - disc),
-        paymentMethod: method, received: r2(sub - disc), change: 0, status: 'served', note: ''
+        paymentMethod: method, received: r2(sub - disc), change: 0, status: 'served', note: '',
+        channel: dch ? dch.key : 'store', channelName: dch ? dch.name : 'หน้าร้าน', channelRef: dch ? (dch.key === 'grab' ? 'GF-' : 'LM-') + (100 + q) : '',
+        gpPercent: dch ? dch.gp : 0, gpAmount: dch ? r2((sub - disc) * dch.gp / 100) : 0, net: dch ? r2((sub - disc) * (1 - dch.gp / 100)) : r2(sub - disc)
       };
     }
   }
