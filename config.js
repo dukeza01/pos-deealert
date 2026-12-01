@@ -9,12 +9,12 @@
  */
 window.CAFE_CONFIG = {
   firebase: {
-    apiKey: 'AIzaSyAYy8ckUv1QCiLERSDYcmHVZCmkfQ0gCTQ',
-    authDomain: 'cafe-pos-95727.firebaseapp.com',
-    projectId: 'cafe-pos-95727',
-    storageBucket: 'cafe-pos-95727.firebasestorage.app',
-    messagingSenderId: '475353616235',
-    appId: '1:475353616235:web:6a1790d9ea359b874d462e'
+    apiKey: '',
+    authDomain: '',
+    projectId: '',
+    storageBucket: '',
+    messagingSenderId: '',
+    appId: ''
   },
 
   /**
