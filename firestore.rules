@@ -3,7 +3,7 @@ rules_version = '2';
 // Dee Alert POS — Firestore Security Rules
 // บทบาท (เก็บในเอกสาร staff/{uid}.role)
 //   owner  เจ้าของร้าน  : ทำได้ทุกอย่าง
-//   staff  ลูกน้อง      : ขายหน้าร้าน, รับชำระ/เสิร์ฟ/ยกเลิกออเดอร์วันนี้, กดเมนู "หมด/ขาย"
+//   staff  ลูกน้อง      : ขายหน้าร้าน, รับชำระ/เสิร์ฟ, ยกเลิกได้เฉพาะบิลค้างชำระ, กดเมนู "หมด/ขาย"
 //                        ห้ามแก้ราคา/เมนู/ตั้งค่าร้าน, ห้ามดูออเดอร์ย้อนหลัง (รายงาน)
 // ลูกค้า (ไม่ล็อกอิน)   : อ่านเมนู/ตั้งค่าร้าน, สร้างออเดอร์ "pending", อ่านออเดอร์ตัวเองด้วย id
 service cloud.firestore {
@@ -49,7 +49,11 @@ service cloud.firestore {
       // เจ้าของดูได้ทั้งหมด · ลูกน้องดูได้เฉพาะออเดอร์ไม่เกิน 36 ชั่วโมง
       allow list: if isOwner()
         || (isStaff() && resource.data.createdAt > request.time - duration.value(36, 'h'));
-      allow update: if isStaff();
+      // ลูกน้อง: แก้ได้ แต่ห้ามยกเลิกบิลที่ชำระ/เสิร์ฟแล้ว และห้ามแก้บิลที่ถูกยกเลิก (เจ้าของทำได้ทุกอย่าง)
+      allow update: if isOwner()
+        || (isStaff()
+            && resource.data.status != 'cancelled'
+            && !(resource.data.status in ['paid', 'served'] && request.resource.data.status == 'cancelled'));
       allow delete: if isOwner();
       allow create: if isStaff() || isValidCustomerOrder();
     }

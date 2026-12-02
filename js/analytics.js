@@ -36,6 +36,7 @@ export function analyze(orders, opts = {}) {
   const regularMin = opts.regularMin || 3;
   const bigOrderMin = opts.bigOrderMin || 3;
   const sold = orders.filter(isSold);
+  const voided = orders.filter(o => o.status === 'cancelled' && o.voidPrev);
 
   const k = { total: 0, count: sold.length, discount: 0, items: 0, cups: 0 };
   const byMethod = { cash: 0, promptpay: 0, card: 0, platform: 0 };
@@ -113,6 +114,7 @@ export function analyze(orders, opts = {}) {
   const regTemp = emptyTemp(); regulars.forEach(c => TEMPS.forEach(t => regTemp[t] += c.temp[t]));
 
   return {
+    voids: { count: voided.length, total: r2(voided.reduce((x, o) => x + (Number(o.total) || 0), 0)) },
     channels: Object.values(byChannel).map(c => ({ ...c, gross: r2(c.gross), gp: r2(c.gp), net: r2(c.net), share: k.total ? Math.round(c.gross / k.total * 1000) / 10 : 0 })).sort((a, b) => (a.key === 'store' ? -1 : b.key === 'store' ? 1 : b.gross - a.gross)),
     kpi: { net: r2(netTotal), gp: r2(gpTotal), total: r2(k.total), count: k.count, avg: k.count ? r2(k.total / k.count) : 0, discount: r2(k.discount), items: k.items, cups: k.cups, days: numDays, perDay: numDays ? r2(k.total / numDays) : 0 },
     byMethod, byDay, hourly, hourRange, heat, heatAvg, dowDays, peakHour, peakCell,

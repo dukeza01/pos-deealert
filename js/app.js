@@ -77,6 +77,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   compress: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
@@ -633,7 +634,8 @@ function receiptHtml(o) {
     (s.receiptLogo !== 'off' ? '<img class="r-logo" src="' + logoSrc() + '">' : '') +
     '<div class="c shop">' + esc(s.shopName) + '</div>' + (s.address ? '<div class="c">' + esc(s.address) + '</div>' : '') +
     (s.phone ? '<div class="c">โทร ' + esc(s.phone) + '</div>' : '') + (s.taxId ? '<div class="c">TAX ID ' + esc(s.taxId) + (vat ? ' (VAT Included)' : '') + '</div>' : '') +
-    '<hr><div class="c" style="font-weight:700">' + (isBill ? 'ใบแจ้งรายการ (ยังไม่ชำระ)' : 'ใบเสร็จรับเงิน') + '</div>' +
+    '<hr><div class="c" style="font-weight:700">' + (o.status === 'cancelled' ? '*** ยกเลิกแล้ว (VOID) ***' : isBill ? 'ใบแจ้งรายการ (ยังไม่ชำระ)' : 'ใบเสร็จรับเงิน') + '</div>' +
+    (o.status === 'cancelled' && o.voidReason ? '<div class="c">เหตุผล: ' + esc(o.voidReason) + '</div>' : '') +
     '<div class="c">คิว</div><div class="c queue">' + esc(o.queue) + '</div>' +
     '<table><tr><td>เลขที่</td><td class="right">' + esc(o.dayKey.replace(/-/g, '').slice(2) + '-' + String(o.queue).padStart(4, '0')) + '</td></tr>' +
     '<tr><td>วันที่</td><td class="right">' + esc(o.paidAt || o.createdAt) + '</td></tr>' +
@@ -708,17 +710,50 @@ function renderOrders() {
       '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') +
         lineDetailHtml(it) + '</div></li>').join('') + '</ul>' +
       (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
+      (o.status === 'cancelled' && o.voidPrev ? '<div class="oc-void">' + ic('x') + '<div><b>ยกเลิกบิลที่' + (o.voidPrev === 'served' ? 'เสิร์ฟแล้ว' : 'ชำระแล้ว') + '</b> · ' + esc(o.voidReason || '-') +
+        '<div class="small muted">' + (o.voidAt ? new Date(o.voidAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '') + (o.voidBy ? ' · โดย ' + esc(o.voidBy) : '') + (o.refund ? ' · คืนเงิน ' + esc(o.refund) : '') + '</div></div></div>' : '') +
       (odel && o.status !== 'cancelled' && o.gpAmount != null ? '<div class="oc-gp">หัก GP ' + (o.gpPercent || 0) + '% · ร้านได้สุทธิ <b>฿' + money(o.net) + '</b></div>' : '') +
       '<div class="oc-total"><span class="grow">ยอดรวม</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
       '<div class="acts">' +
         (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">' + ic('cash') + 'รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
         (o.status === 'paid' ? '<button class="btn-serve" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + 'เสิร์ฟแล้ว</button>' : '') +
         (o.status === 'paid' || o.status === 'served' ? '<button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'ใบเสร็จ</button>' : '') +
+        ((o.status === 'paid' || o.status === 'served') && isOwner() ? '<button class="btn-bad owner-only" onclick="voidOrder(\'' + o.id + '\')">' + ic('x') + 'ยกเลิกบิล</button>' : '') +
+        (o.status === 'cancelled' && o.voidPrev && isOwner() ? '<button class="owner-only" onclick="restoreOrder(\'' + o.id + '\')">' + ic('refresh') + 'กู้คืนบิล</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'พิมพ์</button>' : '') +
       '</div></div>';
   }).join('') : '<div class="empty" style="grid-column:1/-1">' + ic('receipt') + '<br>ไม่มีออเดอร์ในสถานะนี้</div>';
 }
 const TABLE_RE = /^\d{1,3}$/;
 function printById(id) { const o = S.orders.find(x => x.id === id); if (o) showReceipt(o); }
+/** เจ้าของ: ยกเลิกบิลที่ชำระ/เสิร์ฟแล้ว (รวมบิลย้อนหลัง) — ต้องระบุเหตุผล */
+const VOID_REASONS = ['ลูกค้ายกเลิก', 'คีย์รายการผิด', 'ทำเครื่องดื่มผิด', 'ชำระเงินซ้ำ', 'ทดสอบระบบ'];
+function voidOrder(id) {
+  if (!isOwner()) return toast('เฉพาะเจ้าของร้านเท่านั้น', true);
+  const o = S.orders.find(x => x.id === id); if (!o) return;
+  const refundable = o.paymentMethod && o.paymentMethod !== 'platform';
+  const bg = modal(head('ยกเลิกบิล คิว #' + o.queue, esc(o.createdAt) + ' · ' + esc(orderWho(o))) +
+    '<div class="void-sum"><div>' + o.items.map(it => it.qty + '× ' + esc(it.name) + (it.option ? ' (' + esc(it.option) + ')' : '')).join('<br>') + '</div><b>฿' + money(o.total) + '</b></div>' +
+    '<div class="im-lbl" style="margin-top:14px">เหตุผลที่ยกเลิก *</div><div class="seg" id="vd-reasons">' + VOID_REASONS.map(r => '<button data-v="' + esc(r) + '">' + esc(r) + '</button>').join('') + '</div>' +
+    '<input id="vd-reason" maxlength="120" placeholder="หรือพิมพ์เหตุผลเอง" style="margin-top:8px">' +
+    (refundable ? '<label class="switch" style="margin-top:12px"><input type="checkbox" id="vd-refund" checked> คืนเงินลูกค้าแล้ว ฿' + money(o.total) + ' (' + esc(METHOD_TH[o.paymentMethod]) + ')</label>' : '') +
+    (o.paymentMethod === 'platform' ? '<div class="note-warn small" style="margin-top:10px">ออเดอร์จาก ' + esc(chOf(o.channel).name) + ': ต้องยกเลิก/ขอคืนเงินในแอปของแพลตฟอร์มด้วย</div>' : '') +
+    '<div class="note-warn small" style="margin-top:10px">บิลที่ยกเลิกจะไม่นับในยอดขายและรายงาน แต่ยังเก็บประวัติไว้ และกู้คืนได้</div>' +
+    '<div class="row" style="margin-top:14px"><button class="grow" onclick="closeModal()">ไม่ยกเลิก</button><button class="btn-bad grow" id="vd-ok" style="background:var(--bad);color:#fff;border-color:var(--bad)">' + ic('x') + 'ยืนยันยกเลิกบิล</button></div>', { width: 460 });
+  bg.querySelectorAll('#vd-reasons button').forEach(b => b.onclick = () => { bg.querySelectorAll('#vd-reasons button').forEach(x => x.classList.toggle('active', x === b)); bg.querySelector('#vd-reason').value = b.dataset.v; });
+  bg.querySelector('#vd-ok').onclick = async () => {
+    const reason = bg.querySelector('#vd-reason').value.trim();
+    if (!reason) return toast('กรุณาระบุเหตุผล', true);
+    const refund = bg.querySelector('#vd-refund') && bg.querySelector('#vd-refund').checked ? '฿' + money(o.total) + ' ' + METHOD_TH[o.paymentMethod] : '';
+    await run(() => store.updateOrder(id, { status: 'cancelled', voidPrev: o.status, voidReason: reason, voidAt: Date.now(), voidBy: (S.user && (S.user.name || S.user.email)) || 'เจ้าของ', refund }));
+    closeModal(bg); toast('ยกเลิกบิลคิว #' + o.queue + ' แล้ว');
+  };
+}
+async function restoreOrder(id) {
+  const o = S.orders.find(x => x.id === id); if (!o || !o.voidPrev) return;
+  if (!confirm('กู้คืนบิลคิว #' + o.queue + ' กลับเป็น "' + STATUS_TH[o.voidPrev] + '" และนับยอดขายอีกครั้ง?')) return;
+  await run(() => store.updateOrder(id, { status: o.voidPrev, voidPrev: '', voidReason: '', voidAt: 0, voidBy: '', refund: '', restoredAt: Date.now() }));
+  toast('กู้คืนบิลแล้ว');
+}
 async function setStatus(id, st) {
   if (st === 'cancelled' && !confirm('ยืนยันยกเลิกออเดอร์นี้?')) return;
   await run(() => store.updateOrder(id, { status: st }));
@@ -1332,6 +1367,7 @@ function renderReport() {
       stat('จำนวนบิล', a.kpi.count.toLocaleString(), 'เฉลี่ย ' + money(a.kpi.avg) + ' บาท/บิล', 'amber', 'receipt') +
       stat('เฉลี่ยต่อวัน', '฿' + money(a.kpi.perDay), Math.round(a.kpi.count / Math.max(1, a.kpi.days)) + ' บิล/วัน', 'green', 'chart') +
       stat('เครื่องดื่มที่ขาย', a.kpi.cups.toLocaleString() + ' แก้ว', 'สินค้าทั้งหมด ' + a.kpi.items.toLocaleString() + ' ชิ้น', 'coffee', 'cup') +
+      (a.voids.count ? stat('บิลที่ยกเลิก', a.voids.count + ' บิล', 'มูลค่า ฿' + money(a.voids.total) + ' (ไม่นับในยอดขาย)', 'rose', 'x') : '') +
       (a.kpi.gp ? stat('ยอดสุทธิหลังหัก GP', '฿' + money(a.kpi.net), 'GP เดลิเวอรี่ -฿' + money(a.kpi.gp), 'teal', 'bike') : '') +
     '</div>' +
     (a.channels.some(c => c.key !== 'store') ? (() => { const mx = Math.max(1, ...a.channels.map(c => c.gross));
@@ -1489,7 +1525,7 @@ function trackOrder(id, first) {
  *  BOOT
  * ========================================================= */
 Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
-  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp });
+  loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp, voidOrder, restoreOrder });
 hydrateIcons();
 
 (async function init() {

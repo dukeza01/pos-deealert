@@ -892,3 +892,9 @@ main,.pos-cart,.cart-list{min-height:0}
 .grp-cats .chip{font-size:13px;padding:4px 10px}
 .grp-cats .chip.partial{border-style:dashed;border-color:var(--c);color:var(--c)}
 @media (max-width:640px){ .mf-switches{grid-template-columns:1fr} .grp-edit{grid-template-columns:1fr} }
+/* v12 — ยกเลิกบิล (void) */
+.oc-void{display:flex;gap:8px;align-items:flex-start;margin:6px 16px 0;padding:8px 10px;border-radius:10px;background:var(--bad-soft);color:var(--bad);font-size:13px}
+.oc-void svg.ic{width:16px;height:16px;flex:0 0 16px;margin-top:2px}
+.void-sum{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:var(--cream);font-size:14px}
+.void-sum b{font-size:18px;white-space:nowrap}
+.st-cancelled .oc-void ~ .oc-total{opacity:.55}
