@@ -45,6 +45,17 @@ export function allowedToppings(m, toppings) {
   return all.filter(t => ok.includes(t.name));
 }
 
+/* ---------------- กลุ่มตัวเลือกเพิ่มเติม (ร้านตั้งเอง) ----------------
+ * settings.optionGroups = [{ id, name, multi: เลือกได้หลายอย่าง, required: ต้องเลือก, choices: [{name, add}] }]
+ * menu.groups = [id, ...]  (กลุ่มที่ใช้กับเมนูนี้)
+ */
+export const groupsOf = (m, allGroups) => (Array.isArray(m.groups) ? m.groups : [])
+  .map(id => (allGroups || []).find(g => g && g.id === id)).filter(g => g && Array.isArray(g.choices) && g.choices.length);
+/** ค่าเริ่มต้น: กลุ่มที่ "ต้องเลือก" แบบเลือก 1 อย่าง → ตัวเลือกแรก */
+export const defaultChoices = (m, allGroups) => groupsOf(m, allGroups).filter(g => g.required && !g.multi).map(g => ({ gid: g.id, name: g.choices[0].name }));
+/** ถามระดับความหวานไหม (ตั้งรายเมนูได้ ถ้าไม่ตั้ง = ถามเฉพาะเครื่องดื่ม) */
+export const asksSweet = m => m.askSweet === false ? false : m.askSweet === true ? true : !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake/i.test(m.category || '');
+
 /** ราคาต่อแก้วของแต่ละตัวเลือก → [{name, add, price}] */
 /* ---------------- ช่องทางขาย (หน้าร้าน / Grab / LINE MAN) ----------------
  * ch = { key, name, markup: % บวกเพิ่มจากราคาหน้าร้าน, round: ปัดขึ้นทีละ (บาท), gp: % ค่าธรรมเนียมแอป }
@@ -85,7 +96,7 @@ export const optionPrices = (m, ch) => parseOptions(m.options).map(o => ({ ...o,
  * items: [{itemId, option, addons:[ชื่อท็อปปิ้ง], sweet, note, qty}]  menuMap: {id: menuItem}
  * opts.toppings: รายการท็อปปิ้งของร้าน "เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10"
  */
-export function priceLines(items, menuMap, { requireAvailable = true, toppings = '', channel = null } = {}) {
+export function priceLines(items, menuMap, { requireAvailable = true, toppings = '', channel = null, groups = [] } = {}) {
   if (!Array.isArray(items) || !items.length) throw new Error('ยังไม่มีรายการสินค้า');
   if (items.length > 50) throw new Error('รายการมากเกินไป');
   return items.map(it => {
@@ -105,18 +116,33 @@ export function priceLines(items, menuMap, { requireAvailable = true, toppings =
       if (!t) throw new Error('ท็อปปิ้ง "' + name + '" ใช้กับ "' + m.name + '" ไม่ได้');
       return { name: t.name, price: channelAddonPrice(t.add, channel, t.name) };
     });
-    const addonTotal = r2(addons.reduce((a, x) => a + x.price, 0));
+    // ตัวเลือกเพิ่มเติม
+    const mg = groupsOf(m, groups);
+    const picked = Array.isArray(it.choices) ? it.choices : [];
+    const choices = [];
+    for (const g of mg) {
+      const mine = [...new Set(picked.filter(c => c && c.gid === g.id).map(c => c.name))];
+      if (!g.multi && mine.length > 1) throw new Error('"' + g.name + '" เลือกได้ 1 อย่าง');
+      if (g.required && !mine.length) throw new Error('กรุณาเลือก "' + g.name + '" ของ ' + m.name);
+      mine.forEach(n => {
+        const c = g.choices.find(x => x.name === n);
+        if (!c) throw new Error('ตัวเลือก "' + n + '" ไม่มีใน ' + g.name);
+        choices.push({ gid: g.id, group: g.name, name: c.name, price: channelAddonPrice(Number(c.add) || 0, channel, null) });
+      });
+    }
+    if (picked.some(c => c && !mg.some(g => g.id === c.gid))) throw new Error('ตัวเลือกของ "' + m.name + '" ไม่ถูกต้อง กรุณาเลือกใหม่');
+    const addonTotal = r2(addons.reduce((a, x) => a + x.price, 0) + choices.reduce((a, x) => a + x.price, 0));
     const unitPrice = r2(channelPrice(m, option, channel) + addonTotal);
     void add;
     return {
-      itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option), addons,
+      itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option), addons, choices,
       sweet: String(it.sweet || '').slice(0, 30), note: String(it.note || '').slice(0, 100),
       qty, unitPrice, lineTotal: r2(unitPrice * qty)
     };
   });
 }
 
-const addonText = l => (l.addons && l.addons.length ? ' + ' + l.addons.map(a => a.name).join(' + ') : '');
+const addonText = l => (l.choices && l.choices.length ? ' [' + l.choices.map(c => c.name).join(', ') + ']' : '') + (l.addons && l.addons.length ? ' + ' + l.addons.map(a => a.name).join(' + ') : '');
 export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + addonText(l) + ' x' + l.qty).join(', ');
 
 /** คีย์ลูกค้า: เบอร์โทร (ตัวเลขล้วน) หรือชื่อ (ตัวเล็ก) */

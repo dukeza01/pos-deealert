@@ -15,6 +15,10 @@ export const DEFAULT_SETTINGS = {
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
   sweetLevels: 'ไม่หวาน,หวานน้อย,หวาน 50%,หวานปกติ,หวานมาก',
   toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
+  /** ตัวเลือกเพิ่มเติมที่ร้านสร้างเอง (ผูกกับเมนูได้ที่ เมนู → แก้ไข หรือ ตั้งค่า → ตัวเลือกเพิ่มเติม) */
+  optionGroups: [
+    { id: 'ice', name: 'ระดับน้ำแข็ง', multi: false, required: false, choices: [{ name: 'น้ำแข็งน้อย', add: 0 }, { name: 'แยกน้ำแข็ง', add: 0 }, { name: 'ไม่ใส่น้ำแข็ง', add: 0 }] }
+  ],
   /** ช่องทางเดลิเวอรี่: markup = บวกราคาจากหน้าร้าน %, round = ปัดขึ้นทีละกี่บาท, gp = ค่าธรรมเนียมแอป % (ปรับตามสัญญาจริงของร้าน) */
   channels: [
     { key: 'grab', name: 'Grab', enabled: true, markup: 30, round: 5, gp: 30, color: '#00b14f' },

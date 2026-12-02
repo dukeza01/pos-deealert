@@ -152,8 +152,8 @@ export function toCSV(orders, kind = 'items') {
     rows = [['date', 'time', 'queue', 'status', 'channel', 'channel_ref', 'source', 'table', 'customer', 'items', 'subtotal', 'discount', 'service', 'total', 'gp_percent', 'gp_amount', 'net', 'payment']];
     orders.forEach(o => rows.push([o.dayKey, o.createdAt.slice(11, 16), o.queue, o.status, o.channelName || o.channel || 'หน้าร้าน', o.channelRef, o.source, o.table, o.customer, o.itemsText, o.subtotal, o.discount, o.service, o.total, o.gpPercent || 0, o.gpAmount || 0, o.net != null && o.net !== '' ? o.net : o.total, o.paymentMethod]));
   } else {
-    rows = [['date', 'time', 'hour', 'weekday', 'queue', 'status', 'channel', 'customer', 'menu', 'category', 'option', 'temp', 'toppings', 'sweet', 'qty', 'unit_price', 'line_total']];
-    orders.forEach(o => { const d = new Date(o.createdAtMs); (o.items || []).forEach(it => rows.push([o.dayKey, o.createdAt.slice(11, 16), d.getHours(), DOW[dowOf(d)], o.queue, o.status, o.channelName || o.channel || 'หน้าร้าน', o.customer, it.name, it.category, it.option, it.temp || tempOf(it.option), (it.addons || []).map(a => a.name).join('+'), it.sweet, it.qty, it.unitPrice, it.lineTotal])); });
+    rows = [['date', 'time', 'hour', 'weekday', 'queue', 'status', 'channel', 'customer', 'menu', 'category', 'option', 'temp', 'extras_toppings', 'sweet', 'qty', 'unit_price', 'line_total']];
+    orders.forEach(o => { const d = new Date(o.createdAtMs); (o.items || []).forEach(it => rows.push([o.dayKey, o.createdAt.slice(11, 16), d.getHours(), DOW[dowOf(d)], o.queue, o.status, o.channelName || o.channel || 'หน้าร้าน', o.customer, it.name, it.category, it.option, it.temp || tempOf(it.option), [...(it.choices || []).map(c => c.name), ...(it.addons || []).map(a => a.name)].join('+'), it.sweet, it.qty, it.unitPrice, it.lineTotal])); });
   }
   return '﻿' + rows.map(r => r.map(q).join(',')).join('\n');
 }
