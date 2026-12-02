@@ -65,7 +65,15 @@ export function channelPrice(m, optName, ch) {
   return autoChannelPrice(m, optName, ch);
 }
 /** ราคาท็อปปิ้งในช่องทางเดลิเวอรี่ (บวก % เดียวกัน ปัดขึ้นเป็นบาท) */
-export const channelAddonPrice = (price, ch) => isDelivery(ch) ? roundUp(Number(price) * (1 + (Number(ch.markup) || 0) / 100), 1) : Number(price);
+/** ราคาท็อปปิ้งอัตโนมัติในช่องทางเดลิเวอรี่ (บวก % เดียวกับเมนู ปัดขึ้นเป็นบาท) */
+export const autoAddonPrice = (price, ch) => isDelivery(ch) ? roundUp(Number(price) * (1 + (Number(ch.markup) || 0) / 100), 1) : Number(price);
+/** ราคาท็อปปิ้งที่ใช้จริง: ใช้ราคาที่ตั้งเองใน ch.toppingPrices[ชื่อ] ก่อน ถ้าไม่ได้ตั้งค่อยคำนวณจาก % */
+export function channelAddonPrice(price, ch, name) {
+  if (!isDelivery(ch)) return Number(price);
+  const ov = ch.toppingPrices && name != null ? ch.toppingPrices[name] : undefined;
+  if (ov !== undefined && ov !== null && ov !== '' && Number(ov) >= 0) return r2(Number(ov));
+  return autoAddonPrice(price, ch);
+}
 /** ค่า GP และยอดสุทธิ */
 export const gpOf = (total, ch) => { const gp = isDelivery(ch) ? Number(ch.gp) || 0 : 0; const amt = r2(total * gp / 100); return { gpPercent: gp, gpAmount: amt, net: r2(total - amt) }; };
 
@@ -95,7 +103,7 @@ export function priceLines(items, menuMap, { requireAvailable = true, toppings =
     const addons = [...new Set((it.addons || []).map(a => typeof a === 'string' ? a : a && a.name))].filter(Boolean).map(name => {
       const t = allowed.find(x => x.name === name);
       if (!t) throw new Error('ท็อปปิ้ง "' + name + '" ใช้กับ "' + m.name + '" ไม่ได้');
-      return { name: t.name, price: channelAddonPrice(t.add, channel) };
+      return { name: t.name, price: channelAddonPrice(t.add, channel, t.name) };
     });
     const addonTotal = r2(addons.reduce((a, x) => a + x.price, 0));
     const unitPrice = r2(channelPrice(m, option, channel) + addonTotal);

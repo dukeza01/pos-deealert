@@ -4,7 +4,7 @@
  */
 import { esc, r2, money, dayKey, addDays, parseOptions, calcTotals, priceLines, itemsText, customerKey,
   promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL, allowedToppings, optionPrices,
-  isDelivery, channelPrice, autoChannelPrice, channelAddonPrice, gpOf, roundUp, optKey } from './core.js';
+  isDelivery, channelPrice, autoChannelPrice, channelAddonPrice, autoAddonPrice, gpOf, roundUp, optKey } from './core.js';
 import { createStore, sampleMenuItems, SHOP_TOPPINGS } from './store.js';
 import { drinkArt, artBg } from './art.js';
 import { analyze, insights, toCSV, DOW } from './analytics.js';
@@ -231,7 +231,7 @@ function openItemModal(id, onDone, preset = {}) {
   const m = S.menu.find(x => x.id === id);
   if (!m || m.available === false) return;
   const ch = curCh();
-  const ops = optionPrices(m, ch), tops = toppingsOf(m).map(t => ({ ...t, add: channelAddonPrice(t.add, ch) })), sweets = isDrinkMenu(m) ? sweetList() : [];
+  const ops = optionPrices(m, ch), tops = toppingsOf(m).map(t => ({ ...t, add: channelAddonPrice(t.add, ch, t.name) })), sweets = isDrinkMenu(m) ? sweetList() : [];
   const editing = preset.cartIndex != null;
   const sel = {
     option: ops.some(o => o.name === preset.option) ? preset.option : (ops[0]?.name || ''),
@@ -1073,6 +1073,9 @@ function renderChannelsPanel() {
         '<label>ปัดขึ้นทีละ<select data-i="' + i + '" data-f="round">' + [1, 5, 10].map(r => '<option value="' + r + '"' + (Number(c.round) === r ? ' selected' : '') + '>' + r + ' บาท</option>').join('') + '</select></label>' +
         '<label>GP ที่แอปหัก<span class="inp-suf"><input type="number" min="0" max="100" step="0.5" data-i="' + i + '" data-f="gp" value="' + (Number(c.gp) || 0) + '"><i>%</i></span></label>' +
       '</div>' +
+      (parseOptions(S.settings.toppings).length ? '<div class="ch-tops"><div class="ch-tops-h">ราคาท็อปปิ้งใน ' + esc(c.name) + ' <span class="muted">(เว้นว่าง = อัตโนมัติ)</span></div>' +
+        parseOptions(S.settings.toppings).map(t => { const v = (c.toppingPrices || {})[t.name];
+          return '<label class="ch-top"><span>' + esc(t.name) + '<small>หน้าร้าน +' + fmtPrice(t.add) + '</small></span><span class="inp-suf"><i class="pre">+฿</i><input type="number" min="0" step="1" data-i="' + i + '" data-top="' + esc(t.name) + '" value="' + (v != null && v !== '' ? v : '') + '" placeholder="' + autoAddonPrice(t.add, c) + '"></span></label>'; }).join('') + '</div>' : '') +
       (sample.length ? '<div class="ch-prev">' + sample.map(m => '<span>' + esc(m.name) + ' <b>' + (optionPrices(m).length ? optionPrices(m).map(o => fmtPrice(o.price) + '→' + fmtPrice(channelPrice(m, o.name, c))).join(' / ') : fmtPrice(m.price) + '→' + fmtPrice(channelPrice(m, '', c))) + '</b></span>').join('') + '</div>' : '') +
     '</div>').join('') + '</div>' +
     '<div class="row" style="margin-top:12px;flex-wrap:wrap"><button id="ch-add">' + ic('plus') + 'เพิ่มช่องทาง (เช่น ShopeeFood, Robinhood)</button><span class="grow"></span><button class="btn-primary" id="ch-save">บันทึกราคาเดลิเวอรี่</button></div>';
@@ -1080,6 +1083,11 @@ function renderChannelsPanel() {
     const c = chDraft[Number(inp.dataset.i)], f = inp.dataset.f;
     c[f] = inp.type === 'checkbox' ? inp.checked : ['markup', 'round', 'gp'].includes(f) ? Number(inp.value) || 0 : inp.value;
     if (f !== 'name') renderChannelsPanel();
+  }));
+  $$('#channels-panel [data-top]').forEach(inp => inp.addEventListener('input', () => {
+    const c = chDraft[Number(inp.dataset.i)];
+    c.toppingPrices = { ...(c.toppingPrices || {}) };
+    if (inp.value === '') delete c.toppingPrices[inp.dataset.top]; else c.toppingPrices[inp.dataset.top] = Number(inp.value);
   }));
   $$('#channels-panel [data-del]').forEach(b => b.onclick = () => { chDraft.splice(Number(b.dataset.del), 1); renderChannelsPanel(); });
   $('#ch-add').onclick = () => { chDraft.push({ key: 'ch' + Date.now().toString(36), name: 'ช่องทางใหม่', enabled: true, markup: 25, round: 5, gp: 25, color: '#ee4d2d' }); renderChannelsPanel(); };
