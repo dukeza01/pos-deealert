@@ -77,6 +77,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   compress: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
@@ -127,9 +128,13 @@ function maskId(id) { const s = String(id).replace(/\D/g, ''); return s.length >
 /* =========================================================
  *  STATE
  * ========================================================= */
-const S = { channel: loadLocal('channel', 'store'), settings: {}, menu: [], cart: [], cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
+const S = { channel: loadLocal('channel', 'store'), settings: {}, menu: [], cart: [], staffDisc: false, cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
 let store, unsubOrders = null, knownPending = null;
 const menuMap = () => Object.fromEntries(S.menu.map(m => [m.id, m]));
+/** ส่วนลดพนักงาน (บาท/บิล) — ตั้งค่าได้ที่ ตั้งค่า → ส่วนลดพนักงาน, 0 = ปิดปุ่ม */
+const STAFF_DISC_NOTE = 'ส่วนลดพนักงาน';
+const staffDiscAmt = () => { const v = S.settings.staffDiscount; return Math.max(0, v === undefined || v === '' ? 5 : Number(v) || 0); };
+const cartQty = () => S.cart.reduce((a, c) => a + c.qty, 0);
 
 /* =========================================================
  *  MENU GRID / ITEM MODAL / CART
@@ -327,7 +332,7 @@ const lineDetailHtml = it => { const t = [(it.addons || []).length ? '+ ' + it.a
   return it.sweet || t || chs ? '<div class="small muted line-d">' + chs + sweetChip(it.sweet) + (t ? ' ' + t : '') + '</div>' : ''; };
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
-function buildOrder({ source, table = '', customer = '', note = '', discount = 0, pay = null, ref = '' }) {
+function buildOrder({ source, table = '', customer = '', note = '', discount = 0, discountNote = '', pay = null, ref = '' }) {
   const ch = source === 'customer' ? STORE_CH : curCh();
   const lines = priceLines(cartPayload(), menuMap(), priceOpts(ch));
   const t = totalsFor(lines.reduce((a, l) => a + l.lineTotal, 0), discount, ch);
@@ -337,6 +342,7 @@ function buildOrder({ source, table = '', customer = '', note = '', discount = 0
     paymentMethod: '', received: '', change: '', status: 'pending', note: String(note).slice(0, 200)
   };
   // ช่องทางขาย (เฉพาะออเดอร์จากพนักงาน — ออเดอร์ลูกค้าผ่าน QR = หน้าร้านเสมอ)
+  if (source !== 'customer' && discountNote && t.discount) o.discountNote = String(discountNote).slice(0, 40);
   if (source !== 'customer') Object.assign(o, { channel: ch.key, channelName: ch.name, channelRef: String(ref).slice(0, 40), ...gpOf(t.total, ch) });
   if (pay) applyPay(o, pay);
   return o;
@@ -346,6 +352,7 @@ function applyPay(o, pay) {
   const rec = m === 'cash' ? Number(pay.received) || 0 : o.total;
   if (m === 'cash' && rec < o.total) throw new Error('รับเงินไม่พอ');
   Object.assign(o, { paymentMethod: m, received: r2(rec), change: r2(rec - o.total), status: 'paid' });
+  if (pay.discountNote != null) o.discountNote = o.discount ? String(pay.discountNote).slice(0, 40) : '';
   return o;
 }
 
@@ -471,8 +478,16 @@ function renderPosGrid() {
 function renderCart() {
   renderChannelUI();
   $('#pos-cart').innerHTML = S.cart.length ? cartItemsHtml() : '<div class="empty">' + ic('cart') + '<br>แตะเมนูเพื่อเพิ่มรายการ</div>';
-  const t = totalsFor(cartSubtotal(), 0, curCh());
+  const n = cartQty(), del = isDelivery(curCh()), amt = staffDiscAmt();
+  if (del || !amt || !n) S.staffDisc = false;
+  const t = totalsFor(cartSubtotal(), S.staffDisc ? amt : 0, curCh());
+  $('#cart-count').textContent = n + ' รายการ'; $('#cart-count').classList.toggle('hidden', !n);
+  $('#pos-n').textContent = n ? '(' + n + ' รายการ' + (S.cart.length > 1 && S.cart.length !== n ? ' · ' + S.cart.length + ' เมนู' : '') + ')' : '';
   $('#pos-sub').textContent = money(t.subtotal);
+  $('#pos-disc-row').classList.toggle('hidden', !t.discount); $('#pos-disc').textContent = '-' + money(t.discount);
+  const sb = $('#staff-disc-btn');
+  sb.classList.toggle('hidden', del || !amt); sb.classList.toggle('on', S.staffDisc); sb.disabled = !n;
+  $('#staff-disc-amt').textContent = (S.staffDisc ? '−' : '') + '฿' + money(amt).replace(/\.00$/, '');
   $('#pos-svc-row').classList.toggle('hidden', !t.service);
   $('#pos-svc-p').textContent = S.settings.servicePercent; $('#pos-svc').textContent = money(t.service);
   $('#pos-total').textContent = '฿' + money(t.total);
@@ -486,7 +501,7 @@ function renderCartBar() {
   document.body.classList.toggle('cart-has', n > 0);
   $('#cb-n').textContent = n;
   $('#cb-label').textContent = 'ดูตะกร้า' + (isDelivery(curCh()) ? ' · ' + curCh().name : '');
-  $('#cb-total').textContent = '฿' + money(totalsFor(cartSubtotal(), 0, curCh()).total);
+  $('#cb-total').textContent = '฿' + money(totalsFor(cartSubtotal(), S.staffDisc ? staffDiscAmt() : 0, curCh()).total);
   if (!n) toggleCartSheet(false);
 }
 function toggleCartSheet(on) { document.body.classList.toggle('sheet-open', !!on); }
@@ -516,12 +531,17 @@ function setChannel(key) {
   renderPos();
   if (S.cart.length) toast('เปลี่ยนเป็นราคา ' + ch.name + ' แล้ว');
 }
-function resetPosInputs() { S.cart = []; $('#pos-table').value = ''; $('#pos-customer').value = ''; renderCart(); }
+function toggleStaffDisc() {
+  if (!S.cart.length) return;
+  S.staffDisc = !S.staffDisc; renderCart();
+  toast(S.staffDisc ? 'ใช้ส่วนลดพนักงาน -฿' + money(staffDiscAmt()) : 'ยกเลิกส่วนลดพนักงาน');
+}
+function resetPosInputs() { S.staffDisc = false; S.cart = []; $('#pos-table').value = ''; $('#pos-customer').value = ''; renderCart(); }
 function clearCart() { if (S.cart.length && !confirm('ล้างรายการทั้งหมด?')) return; resetPosInputs(); }
 async function holdOrder() {
   if (!S.cart.length) return toast('ยังไม่มีรายการ', true);
   const del = isDelivery(curCh());
-  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: del ? '' : $('#pos-table').value, ref: del ? $('#pos-table').value : '', customer: del ? '' : $('#pos-customer').value })));
+  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: del ? '' : $('#pos-table').value, ref: del ? $('#pos-table').value : '', customer: del ? '' : $('#pos-customer').value, ...(S.staffDisc ? { discount: staffDiscAmt(), discountNote: STAFF_DISC_NOTE } : {}) })));
   resetPosInputs(); toast('พักบิลแล้ว คิว #' + o.queue);
 }
 
@@ -532,7 +552,7 @@ function openPayNew() {
   const table = del ? '' : $('#pos-table').value, ref = del ? $('#pos-table').value.trim() : '', customer = del ? '' : $('#pos-customer').value;
   let draft;
   try { draft = buildOrder({ source: 'pos', table, customer, ref }); } catch (e) { return toast(e.message, true); }
-  openPayModal({ subtotal: draft.subtotal, ch, ref, title: del ? 'บันทึกออเดอร์ ' + esc(ch.name) + (ref ? ' · #' + esc(ref) : '') : 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
+  openPayModal({ subtotal: draft.subtotal, ch, ref, staff: S.staffDisc, title: del ? 'บันทึกออเดอร์ ' + esc(ch.name) + (ref ? ' · #' + esc(ref) : '') : 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
     const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table, customer, ref: pay.ref != null ? pay.ref : ref, discount: pay.discount, pay })));
     resetPosInputs(); return o;
   }});
@@ -549,7 +569,7 @@ function repriced(o) {
 function openPayExisting(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
   const rp = repriced(o), ch = chOf(o.channel);
-  openPayModal({ subtotal: rp.subtotal, ch, ref: o.channelRef || '', title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : '') + (isDelivery(ch) ? ' · ' + esc(ch.name) : ''),
+  openPayModal({ subtotal: rp.subtotal, ch, ref: o.channelRef || '', staff: o.discountNote === STAFF_DISC_NOTE, extra: o.discountNote === STAFF_DISC_NOTE ? r2(Number(o.discount) - staffDiscAmt()) : Number(o.discount) || 0, title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : '') + (isDelivery(ch) ? ' · ' + esc(ch.name) : ''),
     warn: Math.abs(rp.subtotal - o.subtotal) > 0.001 ? 'ราคาถูกปรับตามเมนูปัจจุบัน (เดิม ฿' + money(o.subtotal) + ')' : '',
     onConfirm: async pay => {
       const t = totalsFor(rp.subtotal, pay.discount, ch);
@@ -561,11 +581,12 @@ function openPayExisting(id) {
 }
 function openPayModal(ctx) {
   const del = isDelivery(ctx.ch);
-  let method = del ? 'platform' : 'cash', received = 0;
+  let method = del ? 'platform' : 'cash', received = 0, staff = !del && !!ctx.staff && staffDiscAmt() > 0;
   const bg = modal(head(ctx.title) +
     (ctx.warn ? '<div class="note-warn">' + esc(ctx.warn) + '</div>' : '') +
     '<div class="sumrow"><span>รวม</span><span>฿' + money(ctx.subtotal) + '</span></div>' +
-    '<div class="row" style="margin:6px 0"><span class="grow muted small">ส่วนลด (บาท หรือ %)</span><input id="pm-disc" placeholder="0 หรือ 10%" style="width:130px;text-align:right"></div>' +
+    (!del && staffDiscAmt() > 0 ? '<button class="staff-disc-btn" id="pm-staff">' + ic('tag') + '<span>ส่วนลดพนักงาน</span><b></b></button>' : '') +
+    '<div class="row" style="margin:6px 0"><span class="grow muted small">ส่วนลดอื่น (บาท หรือ %)</span><input id="pm-disc" placeholder="0 หรือ 10%" style="width:130px;text-align:right" value="' + (ctx.extra > 0 ? esc(ctx.extra) : '') + '"></div>' +
     '<div class="sumrow small" id="pm-extra"></div>' +
     '<div class="sumrow total"><span>ยอดชำระ</span><span id="pm-total"></span></div>' +
     (del ? '<div class="pay-tabs one"><button data-m="platform" style="--ch:' + esc(ctx.ch.color) + '">' + ic('bike') + 'ลูกค้าชำระผ่านแอป ' + esc(ctx.ch.name) + '</button></div>'
@@ -574,7 +595,7 @@ function openPayModal(ctx) {
   const totals = () => {
     const raw = bg.querySelector('#pm-disc').value.trim();
     const d = /%$/.test(raw) ? r2(ctx.subtotal * (parseFloat(raw) || 0) / 100) : (parseFloat(raw) || 0);
-    return totalsFor(ctx.subtotal, d, ctx.ch);
+    return totalsFor(ctx.subtotal, Math.max(0, d) + (staff ? staffDiscAmt() : 0), ctx.ch);
   };
   const drawChange = () => {
     const el = bg.querySelector('#pm-change'); if (!el) return;
@@ -585,7 +606,9 @@ function openPayModal(ctx) {
   const draw = keep => {
     const t = totals();
     bg.querySelector('#pm-total').textContent = '฿' + money(t.total);
-    bg.querySelector('#pm-extra').innerHTML = (t.discount ? '<span>ส่วนลด -' + money(t.discount) + '</span>' : '<span></span>') + (t.service ? '<span>Service ' + money(t.service) + '</span>' : '');
+    const sb = bg.querySelector('#pm-staff');
+    if (sb) { sb.classList.toggle('on', staff); sb.querySelector('b').textContent = (staff ? '−' : '') + '฿' + money(staffDiscAmt()).replace(/\.00$/, ''); }
+    bg.querySelector('#pm-extra').innerHTML = (t.discount ? '<span>ส่วนลด' + (staff ? ' (รวมส่วนลดพนักงาน)' : '') + ' -' + money(t.discount) + '</span>' : '<span></span>') + (t.service ? '<span>Service ' + money(t.service) + '</span>' : '');
     bg.querySelectorAll('.pay-tabs button').forEach(b => b.classList.toggle('active', b.dataset.m === method));
     const body = bg.querySelector('#pm-body');
     if (method === 'cash') {
@@ -608,13 +631,14 @@ function openPayModal(ctx) {
     } else body.innerHTML = '<p class="muted" style="text-align:center;padding:20px 0">รูดบัตรที่เครื่อง EDC แล้วกดยืนยัน</p>';
   };
   bg.querySelector('#pm-disc').oninput = () => draw(true);
+  if (bg.querySelector('#pm-staff')) bg.querySelector('#pm-staff').onclick = () => { staff = !staff; draw(true); };
   bg.querySelectorAll('.pay-tabs button').forEach(b => b.onclick = () => { method = b.dataset.m; draw(); });
   bg.querySelector('#pm-ok').onclick = async () => {
     const t = totals();
     if (method === 'cash' && received < t.total) return toast('รับเงินไม่พอ', true);
     const btn = bg.querySelector('#pm-ok'); btn.disabled = true;
     try {
-      const order = await ctx.onConfirm({ paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount, ref: bg.querySelector('#pm-ref') ? bg.querySelector('#pm-ref').value.trim() : null });
+      const order = await ctx.onConfirm({ paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount, discountNote: staff ? STAFF_DISC_NOTE : '', ref: bg.querySelector('#pm-ref') ? bg.querySelector('#pm-ref').value.trim() : null });
       closeModal(bg); showReceipt(order);
       if (loadLocal('autoPrint', false)) printReceipt(order);
     } catch (e) { btn.disabled = false; }
@@ -642,7 +666,7 @@ function receiptHtml(o) {
     (o.table ? '<tr><td>โต๊ะ/ชื่อ</td><td class="right">' + esc(o.table) + '</td></tr>' : '') +
     (o.channel && o.channel !== 'store' ? '<tr><td>ช่องทาง</td><td class="right"><b>' + esc(o.channelName || chOf(o.channel).name) + (o.channelRef ? ' #' + esc(o.channelRef) : '') + '</b></td></tr>' : '') + '</table><hr><table>' + lines + '</table><hr><table>' +
     '<tr><td>รวม</td><td class="right">' + money(o.subtotal) + '</td></tr>' +
-    (Number(o.discount) ? '<tr><td>ส่วนลด</td><td class="right">-' + money(o.discount) + '</td></tr>' : '') +
+    (Number(o.discount) ? '<tr><td>' + esc(o.discountNote || 'ส่วนลด') + '</td><td class="right">-' + money(o.discount) + '</td></tr>' : '') +
     (Number(o.service) ? '<tr><td>Service ' + esc(s.servicePercent) + '%</td><td class="right">' + money(o.service) + '</td></tr>' : '') +
     '<tr class="tot"><td>ยอดสุทธิ</td><td class="right">฿' + money(o.total) + '</td></tr>' +
     (vatAmt ? '<tr><td class="small">VAT ' + vat + '% (รวมในราคา)</td><td class="right">' + money(vatAmt) + '</td></tr>' : '') +
@@ -713,7 +737,7 @@ function renderOrders() {
       (o.status === 'cancelled' && o.voidPrev ? '<div class="oc-void">' + ic('x') + '<div><b>ยกเลิกบิลที่' + (o.voidPrev === 'served' ? 'เสิร์ฟแล้ว' : 'ชำระแล้ว') + '</b> · ' + esc(o.voidReason || '-') +
         '<div class="small muted">' + (o.voidAt ? new Date(o.voidAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '') + (o.voidBy ? ' · โดย ' + esc(o.voidBy) : '') + (o.refund ? ' · คืนเงิน ' + esc(o.refund) : '') + '</div></div></div>' : '') +
       (odel && o.status !== 'cancelled' && o.gpAmount != null ? '<div class="oc-gp">หัก GP ' + (o.gpPercent || 0) + '% · ร้านได้สุทธิ <b>฿' + money(o.net) + '</b></div>' : '') +
-      '<div class="oc-total"><span class="grow">ยอดรวม</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
+      '<div class="oc-total"><span class="grow">ยอดรวม <span class="muted small">(' + (o.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0) + ' รายการ)</span>' + (Number(o.discount) ? ' <span class="oc-disc">' + esc(o.discountNote || 'ส่วนลด') + ' -' + money(o.discount) + '</span>' : '') + '</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
       '<div class="acts">' +
         (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">' + ic('cash') + 'รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
         (o.status === 'paid' ? '<button class="btn-serve" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + 'เสิร์ฟแล้ว</button>' : '') +
@@ -1114,7 +1138,7 @@ function resizeImage(file, max, type = 'image/webp', q = 0.8) {
 const SETTING_FIELDS = [
   ['shopName', 'ชื่อร้าน'], ['phone', 'เบอร์โทรร้าน'], ['address', 'ที่อยู่'], ['taxId', 'เลขผู้เสียภาษี'],
   ['promptpayId', 'PromptPay (เบอร์มือถือ / เลขบัตร ปชช.)'], ['promptpayName', 'ชื่อบัญชี PromptPay'],
-  ['vatPercent', 'VAT % (ราคารวม VAT แล้ว, 0 = ไม่แสดง)', 'number'], ['servicePercent', 'Service charge %', 'number'],
+  ['vatPercent', 'VAT % (ราคารวม VAT แล้ว, 0 = ไม่แสดง)', 'number'], ['servicePercent', 'Service charge %', 'number'], ['staffDiscount', 'ส่วนลดพนักงาน (บาท/บิล · 0 = ปิดปุ่ม)', 'number'],
   ['paperWidth', 'ขนาดกระดาษใบเสร็จ', 'select', { 58: '58 มม.', 80: '80 มม.' }], ['receiptFooter', 'ข้อความท้ายใบเสร็จ'],
   ['sweetLevels', 'ระดับความหวาน (คั่นด้วย ,)'], ['toppings', 'ท็อปปิ้ง (ชื่อ:ราคา คั่นด้วย ,)'], ['logoUrl', 'ลิงก์โลโก้ (เว้นว่าง = โลโก้ Dee Alert)'],
   ['receiptLogo', 'โลโก้บนใบเสร็จ', 'select', { on: 'แสดง', off: 'ไม่แสดง' }]
@@ -1524,7 +1548,7 @@ function trackOrder(id, first) {
 /* =========================================================
  *  BOOT
  * ========================================================= */
-Object.assign(window, { renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
+Object.assign(window, { toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
   loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp, voidOrder, restoreOrder });
 hydrateIcons();
 

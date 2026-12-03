@@ -57,7 +57,7 @@
       </div>
       <aside class="pos-cart">
         <div class="cart-head">
-          <strong class="grow cart-title"><i data-ic="cart"></i>รายการสั่ง</strong>
+          <strong class="grow cart-title"><i data-ic="cart"></i>รายการสั่ง<span class="cart-count hidden" id="cart-count"></span></strong>
           <button class="btn-ghost btn-icon" onclick="clearCart()" title="ล้างรายการ"><i data-ic="trash"></i></button>
           <button class="btn-ghost btn-icon sheet-close" onclick="toggleCartSheet(false)" title="ย่อตะกร้า"><i data-ic="down"></i></button>
         </div>
@@ -68,10 +68,12 @@
         </div>
         <div class="cart-list" id="pos-cart"></div>
         <div class="cart-foot">
-          <div class="sumrow"><span>รวม</span><span id="pos-sub" class="num">0.00</span></div>
+          <div class="sumrow"><span>รวม <span class="muted small" id="pos-n"></span></span><span id="pos-sub" class="num">0.00</span></div>
+          <div class="sumrow small disc-row hidden" id="pos-disc-row"><span>ส่วนลดพนักงาน</span><span id="pos-disc" class="num">-0.00</span></div>
           <div class="sumrow small hidden" id="pos-svc-row"><span>Service <span id="pos-svc-p"></span>%</span><span id="pos-svc" class="num">0.00</span></div>
           <div class="sumrow total"><span>ยอดสุทธิ</span><span id="pos-total">฿0.00</span></div>
-          <div class="row" style="margin-top:14px">
+          <button class="staff-disc-btn hidden" id="staff-disc-btn" onclick="toggleStaffDisc()"><i data-ic="tag"></i><span>ส่วนลดพนักงาน</span><b id="staff-disc-amt">฿5</b></button>
+          <div class="row" style="margin-top:12px">
             <button onclick="holdOrder()" style="flex:0 0 auto" title="พักบิล"><i data-ic="pause"></i>พักบิล</button>
             <button class="btn-primary btn-lg grow" id="btn-checkout" onclick="openPayNew()">ชำระเงิน</button>
           </div>

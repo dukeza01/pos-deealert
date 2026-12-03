@@ -898,3 +898,18 @@ main,.pos-cart,.cart-list{min-height:0}
 .void-sum{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:var(--cream);font-size:14px}
 .void-sum b{font-size:18px;white-space:nowrap}
 .st-cancelled .oc-void ~ .oc-total{opacity:.55}
+
+/* ===== v13: ส่วนลดพนักงาน + จำนวนรายการ ===== */
+.cart-count{margin-left:6px;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;line-height:1.5}
+.disc-row{color:#c0392b}
+.staff-disc-btn{width:100%;display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 12px;border:1.5px dashed #e6a23c;background:#fff8ec;color:#9a5b00;border-radius:12px;font-weight:600;min-height:0}
+.staff-disc-btn span{flex:1;text-align:left}
+.staff-disc-btn b{font-variant-numeric:tabular-nums}
+.staff-disc-btn svg{width:16px;height:16px}
+.staff-disc-btn:hover:not(:disabled){background:#ffefd2}
+.staff-disc-btn.on{border-style:solid;border-color:#e08a00;background:#e08a00;color:#fff}
+.staff-disc-btn.on::after{content:'✓';font-weight:700}
+.staff-disc-btn:disabled{opacity:.45}
+.modal .staff-disc-btn{margin:8px 0 2px}
+.oc-disc{font-size:11.5px;font-weight:600;color:#9a5b00;background:#fff3dc;border-radius:6px;padding:1px 7px;margin-left:4px;white-space:nowrap}
+.staff-disc-btn.on,.staff-disc-btn.on:hover:not(:disabled){background:#e08a00!important;border-color:#e08a00!important;color:#fff!important;opacity:1}
