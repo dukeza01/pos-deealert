@@ -199,15 +199,24 @@ function thumbHtml(m, cls = 'thumb') {
 }
 function itemCard(m, showOff) {
   const inCart = S.cart.filter(c => c.itemId === m.id).reduce((a, c) => a + c.qty, 0);
-  const img = m.image ? '<img src="' + esc(m.image) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : drinkArt(m);
+  const img = m.image ? '<span class="bgblur"></span><img src="' + esc(m.image) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="fitImg(this)" onerror="this.remove()">' : drinkArt(m);
   const ops = optionPrices(m, curCh());
   const pills = ops.length
     ? ops.map(o => '<button class="' + optClass(o.name) + '" data-opt="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></button>').join('')
     : '<button class="t-pill other" data-opt=""><span>ราคา</span><b>' + fmtPrice(channelPrice(m, '', curCh())) + '</b></button>';
   return '<div class="card' + (m.available === false && showOff ? ' off' : '') + '" data-id="' + esc(m.id) + '">' +
-    '<div class="img" style="background:' + (m.image ? 'var(--cream)' : artBg(m)) + '">' + img + (inCart ? '<span class="incart">' + inCart + '</span>' : '') + '</div>' +
+    '<div class="img' + (m.image ? ' photo' : '') + '" style="background:' + (m.image ? 'var(--cream)' : artBg(m)) + '">' + img + (inCart ? '<span class="incart">' + inCart + '</span>' : '') + '</div>' +
     '<div class="info"><div class="name">' + esc(m.name) + '</div><div class="pills">' + pills + '</div></div></div>';
 }
+/** แสดงรูปเต็มไม่ครอป: ถ้ารูปไม่ใช่สี่เหลี่ยมจัตุรัส ใช้รูปเดียวกันแบบเบลอเป็นพื้นหลัง */
+function fitImg(img) {
+  const bg = img.previousElementSibling, r = img.naturalWidth / (img.naturalHeight || 1);
+  const box = img.parentElement; if (!box) return;
+  const square = Math.abs(r - 1) < 0.06;
+  box.classList.toggle('fit', !square);
+  if (bg && !square && !bg.style.backgroundImage) bg.style.backgroundImage = 'url("' + img.currentSrc.replace(/"/g, '%22') + '")';
+}
+window.fitImg = fitImg;
 const fmtPrice = n => Number(n) % 1 ? money(n) : String(Number(n));
 function filteredMenu(q, onlyAvail) {
   q = (q || '').trim().toLowerCase();
