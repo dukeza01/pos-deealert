@@ -13,6 +13,8 @@ const CONFIG = window.CAFE_CONFIG || {};
 const QS = new URLSearchParams(location.search);
 const MODE = QS.get('mode') === 'customer' ? 'customer' : 'staff';
 const TABLE = (QS.get('table') || '').slice(0, 20);
+/** ลิงก์ลูกค้าที่ไม่มีเลขโต๊ะ = สั่งล่วงหน้า มารับเองที่ร้าน */
+const PICKUP = MODE === 'customer' && !TABLE;
 const APP_URL = String(CONFIG.publicUrl || (location.origin + location.pathname)).replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 
 /* ---------------- helpers ---------------- */
@@ -77,6 +79,8 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
@@ -135,6 +139,11 @@ const menuMap = () => Object.fromEntries(S.menu.map(m => [m.id, m]));
 const STAFF_DISC_NOTE = 'ส่วนลดพนักงาน';
 const staffDiscAmt = () => { const v = S.settings.staffDiscount; return Math.max(0, v === undefined || v === '' ? 5 : Number(v) || 0); };
 const cartQty = () => S.cart.reduce((a, c) => a + c.qty, 0);
+const isPickupO = o => o && o.orderType === 'pickup';
+const pickupOpen = () => S.settings.pickupOn !== 'off';
+const prepMin = () => Math.max(0, Number(S.settings.pickupPrep) || 10);
+const pickupTimeTh = o => o.pickupTime ? 'รับเวลา ' + o.pickupTime + ' น.' : 'รับเร็วที่สุด';
+const telHref = p => 'tel:' + String(p || '').replace(/[^\d+]/g, '');
 
 /* =========================================================
  *  MENU GRID / ITEM MODAL / CART
@@ -332,7 +341,7 @@ const lineDetailHtml = it => { const t = [(it.addons || []).length ? '+ ' + it.a
   return it.sweet || t || chs ? '<div class="small muted line-d">' + chs + sweetChip(it.sweet) + (t ? ' ' + t : '') + '</div>' : ''; };
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
-function buildOrder({ source, table = '', customer = '', note = '', discount = 0, discountNote = '', pay = null, ref = '' }) {
+function buildOrder({ source, table = '', customer = '', note = '', discount = 0, discountNote = '', pay = null, ref = '', extra = null }) {
   const ch = source === 'customer' ? STORE_CH : curCh();
   const lines = priceLines(cartPayload(), menuMap(), priceOpts(ch));
   const t = totalsFor(lines.reduce((a, l) => a + l.lineTotal, 0), discount, ch);
@@ -342,6 +351,7 @@ function buildOrder({ source, table = '', customer = '', note = '', discount = 0
     paymentMethod: '', received: '', change: '', status: 'pending', note: String(note).slice(0, 200)
   };
   // ช่องทางขาย (เฉพาะออเดอร์จากพนักงาน — ออเดอร์ลูกค้าผ่าน QR = หน้าร้านเสมอ)
+  if (extra) Object.assign(o, extra);
   if (source !== 'customer' && discountNote && t.discount) o.discountNote = String(discountNote).slice(0, 40);
   if (source !== 'customer') Object.assign(o, { channel: ch.key, channelName: ch.name, channelRef: String(ref).slice(0, 40), ...gpOf(t.total, ch) });
   if (pay) applyPay(o, pay);
@@ -663,7 +673,8 @@ function receiptHtml(o) {
     '<div class="c">คิว</div><div class="c queue">' + esc(o.queue) + '</div>' +
     '<table><tr><td>เลขที่</td><td class="right">' + esc(o.dayKey.replace(/-/g, '').slice(2) + '-' + String(o.queue).padStart(4, '0')) + '</td></tr>' +
     '<tr><td>วันที่</td><td class="right">' + esc(o.paidAt || o.createdAt) + '</td></tr>' +
-    (o.table ? '<tr><td>โต๊ะ/ชื่อ</td><td class="right">' + esc(o.table) + '</td></tr>' : '') +
+    (isPickupO(o) ? '<tr><td>มารับเอง</td><td class="right"><b>' + esc(o.table) + '</b></td></tr><tr><td>โทร</td><td class="right">' + esc(o.customer) + '</td></tr><tr><td>เวลารับ</td><td class="right">' + esc(o.pickupTime || 'เร็วที่สุด') + '</td></tr>'
+      : o.table ? '<tr><td>โต๊ะ/ชื่อ</td><td class="right">' + esc(o.table) + '</td></tr>' : '') +
     (o.channel && o.channel !== 'store' ? '<tr><td>ช่องทาง</td><td class="right"><b>' + esc(o.channelName || chOf(o.channel).name) + (o.channelRef ? ' #' + esc(o.channelRef) : '') + '</b></td></tr>' : '') + '</table><hr><table>' + lines + '</table><hr><table>' +
     '<tr><td>รวม</td><td class="right">' + money(o.subtotal) + '</td></tr>' +
     (Number(o.discount) ? '<tr><td>' + esc(o.discountNote || 'ส่วนลด') + '</td><td class="right">-' + money(o.discount) + '</td></tr>' : '') +
@@ -706,31 +717,36 @@ function subscribeOrders() {
     const custIds = pend.filter(o => o.source === 'customer').map(o => o.id);
     if (knownPending) custIds.filter(id => !knownPending.has(id)).forEach(id => {
       const o = list.find(x => x.id === id);
-      notify({ type: 'new', orderId: id, title: 'คิว #' + o.queue + ' · ' + orderWho(o), body: orderSummary(o) + ' · ฿' + money(o.total) });
+      notify({ type: 'new', orderId: id, title: 'คิว #' + o.queue + ' · ' + orderWho(o), body: (isPickupO(o) ? pickupTimeTh(o) + ' · ' : '') + orderSummary(o) + ' · ฿' + money(o.total) });
     });
     knownPending = new Set(custIds);
     if (S.tab === 'orders') renderOrders();
     syncPopups();
   }, isOwner() ? 'owner' : 'staff');
 }
-const STATUS_IC = { pending: 'clock', paid: 'cash', served: 'check', cancelled: 'x', all: 'list' };
+const STATUS_IC = { pending: 'clock', paid: 'cash', served: 'check', cancelled: 'x', all: 'list', pickup: 'bag' };
+/** ตัวกรอง "มารับเอง" = ออเดอร์มารับเองที่ลูกค้ายังไม่ได้รับ */
+const ordMatch = (o, k) => k === 'all' || (k === 'pickup' ? isPickupO(o) && (o.status === 'pending' || o.status === 'paid') : o.status === k);
 function renderOrderFilters() {
-  const f = [['pending', 'ค้างชำระ'], ['paid', 'ชำระแล้ว'], ['served', 'เสิร์ฟแล้ว'], ['cancelled', 'ยกเลิก'], ['all', 'ทั้งหมด']];
-  const cnt = k => S.orders.filter(o => k === 'all' || o.status === k).length;
+  const f = [['pending', 'ค้างชำระ'], ['paid', 'ชำระแล้ว'], ['pickup', 'มารับเอง'], ['served', 'เสิร์ฟแล้ว'], ['cancelled', 'ยกเลิก'], ['all', 'ทั้งหมด']];
+  const cnt = k => S.orders.filter(o => ordMatch(o, k)).length;
   $('#ord-filters').innerHTML = f.map(([k, t]) => '<span class="chip st-chip st-' + k + (S.ordFilter === k ? ' active' : '') + '" data-k="' + k + '">' + ic(STATUS_IC[k]) + t + ' <span class="cnt">' + cnt(k) + '</span></span>').join('');
   $('#ord-filters').querySelectorAll('.chip').forEach(c => c.onclick = () => { S.ordFilter = c.dataset.k; renderOrders(); });
 }
 const METHOD_CLS = { cash: 'm-cash', promptpay: 'm-qr', card: 'm-card', platform: 'm-app' };
 function renderOrders() {
   renderOrderFilters();
-  const list = S.orders.filter(o => S.ordFilter === 'all' || o.status === S.ordFilter);
+  const list = S.orders.filter(o => ordMatch(o, S.ordFilter));
   $('#ord-list').innerHTML = list.length ? list.map(o => {
     const och = chOf(o.channel), odel = isDelivery(och);
-    const who = odel ? och.name + (o.channelRef ? ' #' + o.channelRef : '') : o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
-    return '<div class="ocard st-' + o.status + (odel ? ' is-delivery' : '') + '" data-oid="' + o.id + '" style="--ch:' + esc(och.color || '#0b2c5f') + '">' +
+    const pk = isPickupO(o), live = o.status === 'pending' || o.status === 'paid';
+    const who = pk ? (o.table || '-') : odel ? och.name + (o.channelRef ? ' #' + o.channelRef : '') : o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน');
+    return '<div class="ocard st-' + o.status + (odel ? ' is-delivery' : '') + (pk ? ' is-pickup' : '') + '" data-oid="' + o.id + '" style="--ch:' + esc(och.color || '#0b2c5f') + '">' +
       '<div class="oc-head"><div class="q">#' + o.queue + '</div><div class="grow"><div class="oc-who">' + esc(who) + '</div>' +
-        '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (odel ? chBadge(och) : o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
+        '<div class="oc-meta">' + ic('clock') + esc(o.createdAt.slice(11, 16)) + ' · ' + (pk ? '<span class="pk-badge">' + ic('bag') + 'มารับเอง</span>' : odel ? chBadge(och) : o.source === 'customer' ? 'QR โต๊ะ' : 'หน้าร้าน') + (o.customer && !pk ? ' · ' + esc(maskPhone(o.customer)) : '') + '</div></div>' +
         '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
+      (pk ? '<div class="oc-pickup"><a class="pk-tel" href="' + esc(telHref(o.customer)) + '">' + ic('phone') + esc(o.customer || '-') + '</a><span class="pk-time' + (o.pickupTime ? ' set' : '') + '">' + ic('clock') + esc(pickupTimeTh(o)) + '</span>' +
+        (o.readyAt && live ? '<span class="pk-ready">' + ic('bell') + 'แจ้งพร้อมรับแล้ว ' + new Date(o.readyAt).toTimeString().slice(0, 5) + '</span>' : '') + '</div>' : '') +
       '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') +
         lineDetailHtml(it) + '</div></li>').join('') + '</ul>' +
       (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
@@ -740,7 +756,8 @@ function renderOrders() {
       '<div class="oc-total"><span class="grow">ยอดรวม <span class="muted small">(' + (o.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0) + ' รายการ)</span>' + (Number(o.discount) ? ' <span class="oc-disc">' + esc(o.discountNote || 'ส่วนลด') + ' -' + money(o.discount) + '</span>' : '') + '</span>' + (o.paymentMethod ? '<span class="pm-tag ' + METHOD_CLS[o.paymentMethod] + '">' + METHOD_TH[o.paymentMethod] + '</span>' : '') + '<b>฿' + money(o.total) + '</b></div>' +
       '<div class="acts">' +
         (o.status === 'pending' ? '<button class="btn-ok" onclick="openPayExisting(\'' + o.id + '\')">' + ic('cash') + 'รับชำระ</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'บิล</button><button class="btn-bad" onclick="setStatus(\'' + o.id + '\',\'cancelled\')">ยกเลิก</button>' : '') +
-        (o.status === 'paid' ? '<button class="btn-serve" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + 'เสิร์ฟแล้ว</button>' : '') +
+        (pk && live && !o.readyAt ? '<button class="btn-ready" onclick="setReady(\'' + o.id + '\')">' + ic('bell') + 'แจ้งลูกค้า: พร้อมรับ</button>' : '') +
+        (o.status === 'paid' ? '<button class="btn-serve" onclick="setStatus(\'' + o.id + '\',\'served\')">' + ic('check') + (pk ? 'ลูกค้ารับแล้ว' : 'เสิร์ฟแล้ว') + '</button>' : '') +
         (o.status === 'paid' || o.status === 'served' ? '<button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'ใบเสร็จ</button>' : '') +
         ((o.status === 'paid' || o.status === 'served') && isOwner() ? '<button class="btn-bad owner-only" onclick="voidOrder(\'' + o.id + '\')">' + ic('x') + 'ยกเลิกบิล</button>' : '') +
         (o.status === 'cancelled' && o.voidPrev && isOwner() ? '<button class="owner-only" onclick="restoreOrder(\'' + o.id + '\')">' + ic('refresh') + 'กู้คืนบิล</button><button onclick="printById(\'' + o.id + '\')">' + ic('print') + 'พิมพ์</button>' : '') +
@@ -748,6 +765,10 @@ function renderOrders() {
   }).join('') : '<div class="empty" style="grid-column:1/-1">' + ic('receipt') + '<br>ไม่มีออเดอร์ในสถานะนี้</div>';
 }
 const TABLE_RE = /^\d{1,3}$/;
+async function setReady(id) {
+  await run(() => store.updateOrder(id, { readyAt: Date.now() }));
+  toast('แจ้งลูกค้าแล้ว: เครื่องดื่มพร้อมรับ');
+}
 function printById(id) { const o = S.orders.find(x => x.id === id); if (o) showReceipt(o); }
 /** เจ้าของ: ยกเลิกบิลที่ชำระ/เสิร์ฟแล้ว (รวมบิลย้อนหลัง) — ต้องระบุเหตุผล */
 const VOID_REASONS = ['ลูกค้ายกเลิก', 'คีย์รายการผิด', 'ทำเครื่องดื่มผิด', 'ชำระเงินซ้ำ', 'ทดสอบระบบ'];
@@ -801,7 +822,7 @@ const NOTIF_TYPE = {
   info: { icon: 'bell',  cls: 'n-info', label: 'แจ้งเตือน' }
 };
 let titleTimer = null; const baseTitle = () => S.settings.shopName || 'Dee Alert POS';
-function orderWho(o) { if (isDelivery(chOf(o.channel))) return chOf(o.channel).name + (o.channelRef ? ' #' + o.channelRef : ''); return o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน'); }
+function orderWho(o) { if (isPickupO(o)) return 'มารับเอง · ' + (o.table || '-'); if (isDelivery(chOf(o.channel))) return chOf(o.channel).name + (o.channelRef ? ' #' + o.channelRef : ''); return o.table ? (TABLE_RE.test(o.table) ? 'โต๊ะ ' : '') + o.table : (o.source === 'customer' ? 'สั่งผ่าน QR' : 'หน้าร้าน'); }
 function orderSummary(o) { return o.items.map(it => it.name + (it.option ? ' (' + it.option + ')' : '') + ' ×' + it.qty).join(', '); }
 
 /** เพิ่มการแจ้งเตือน */
@@ -836,7 +857,7 @@ function showPopup(n) {
   el.innerHTML = '<div class="pp-top"><span class="pp-ic">' + ic(t.icon) + '</span><div class="grow"><div class="pp-label">' + t.label + '</div><div class="pp-title">' + esc(n.title) + '</div></div>' +
     '<button class="btn-ghost btn-icon pp-x" title="ปิด">' + ic('x') + '</button></div>' +
     (o ? '<ul class="pp-items">' + o.items.slice(0, 4).map(it => '<li><b>' + it.qty + '×</b> ' + esc(it.name) + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') + '</li>').join('') + (o.items.length > 4 ? '<li class="muted">และอีก ' + (o.items.length - 4) + ' รายการ</li>' : '') + '</ul>' +
-      '<div class="pp-total"><span class="muted small">' + esc(o.createdAt.slice(11, 16)) + (o.note ? ' · หมายเหตุ: ' + esc(o.note) : '') + '</span><b>฿' + money(o.total) + '</b></div>' : '<div class="pp-body">' + esc(n.body || '') + '</div>') +
+      '<div class="pp-total"><span class="muted small">' + esc(o.createdAt.slice(11, 16)) + (isPickupO(o) ? ' · <b style="color:#1f7a4d">' + esc(pickupTimeTh(o)) + '</b> · ' + esc(o.customer) : '') + (o.note ? ' · หมายเหตุ: ' + esc(o.note) : '') + '</span><b>฿' + money(o.total) + '</b></div>' : '<div class="pp-body">' + esc(n.body || '') + '</div>') +
     '<div class="pp-acts">' + (o && o.status === 'pending' ? '<button class="btn-ok pp-pay">' + ic('cash') + 'รับชำระ</button>' : '') + '<button class="pp-view">ดูออเดอร์</button></div>';
   el.querySelector('.pp-x').onclick = () => dismissPopup(el, n.id);
   el.querySelector('.pp-view').onclick = () => { dismissPopup(el, n.id); openNotif(n.id); };
@@ -1141,7 +1162,8 @@ const SETTING_FIELDS = [
   ['vatPercent', 'VAT % (ราคารวม VAT แล้ว, 0 = ไม่แสดง)', 'number'], ['servicePercent', 'Service charge %', 'number'], ['staffDiscount', 'ส่วนลดพนักงาน (บาท/บิล · 0 = ปิดปุ่ม)', 'number'],
   ['paperWidth', 'ขนาดกระดาษใบเสร็จ', 'select', { 58: '58 มม.', 80: '80 มม.' }], ['receiptFooter', 'ข้อความท้ายใบเสร็จ'],
   ['sweetLevels', 'ระดับความหวาน (คั่นด้วย ,)'], ['toppings', 'ท็อปปิ้ง (ชื่อ:ราคา คั่นด้วย ,)'], ['logoUrl', 'ลิงก์โลโก้ (เว้นว่าง = โลโก้ Dee Alert)'],
-  ['receiptLogo', 'โลโก้บนใบเสร็จ', 'select', { on: 'แสดง', off: 'ไม่แสดง' }]
+  ['receiptLogo', 'โลโก้บนใบเสร็จ', 'select', { on: 'แสดง', off: 'ไม่แสดง' }],
+  ['pickupOn', 'รับออเดอร์ "มารับเอง" ผ่าน QR', 'select', { on: 'เปิดรับ', off: 'ปิดชั่วคราว' }], ['pickupPrep', 'เวลาเตรียมโดยประมาณ (นาที)', 'number']
 ];
 function renderSettings() {
   $('#set-form').innerHTML = SETTING_FIELDS.map(([k, t, type, opts]) => {
@@ -1150,6 +1172,7 @@ function renderSettings() {
     return '<div><label>' + t + '</label><input id="st-' + k + '" type="' + (type || 'text') + '" value="' + esc(v) + '"></div>';
   }).join('');
   $('#cust-url').value = APP_URL + '?mode=customer&table=1';
+  if ($('#pickup-url')) $('#pickup-url').value = PICKUP_URL();
   $('#auto-print').checked = loadLocal('autoPrint', false); $('#auto-print').onchange = e => saveLocal('autoPrint', e.target.checked);
   $('#sound-on').checked = loadLocal('sound', true); $('#sound-on').onchange = e => saveLocal('sound', e.target.checked);
   $('#wake-row').classList.toggle('hidden', !('wakeLock' in navigator));
@@ -1332,6 +1355,15 @@ function printTableQrs() {
   const bg = modal(head('QR โต๊ะ 1–' + n) + '<div class="preview" style="max-height:60vh">' + html + '</div><button class="btn-primary btn-lg" style="width:100%" id="tq-print">' + ic('print') + 'พิมพ์ (A4)</button>', { width: 760 });
   bg.querySelector('#tq-print').onclick = () => doPrint(html, 'A4');
 }
+const PICKUP_URL = () => APP_URL + '?mode=customer&pickup=1';
+function printPickupQr() {
+  const html = '<div class="pickup-poster"><img class="pl" src="' + logoSrc() + '"><div class="ps">' + esc(S.settings.shopName || 'Dee Alert') + '</div>' +
+    '<h1>สั่งล่วงหน้า<br>มารับเองที่ร้าน</h1><div class="pe">ORDER AHEAD · PICK UP</div>' +
+    '<img class="q" src="' + qrDataUrl(PICKUP_URL(), 600) + '">' +
+    '<ol><li><b>1</b>สแกน QR เลือกเมนู</li><li><b>2</b>ใส่ชื่อ + เบอร์โทร</li><li><b>3</b>รอแจ้งเตือน แล้วมารับที่เคาน์เตอร์</li></ol></div>';
+  const bg = modal(head('QR สั่งล่วงหน้า · มารับเอง') + '<div class="preview" style="max-height:60vh">' + html + '</div><button class="btn-primary btn-lg" style="width:100%" id="pp-print">' + ic('print') + 'พิมพ์โปสเตอร์ (A4)</button>', { width: 560 });
+  bg.querySelector('#pp-print').onclick = () => doPrint(html, 'A4');
+}
 function seedDemo() { if (store.seedDemo) { store.seedDemo(30); S.report = null; toast('สร้างยอดขายตัวอย่างแล้ว ดูได้ที่แท็บ วิเคราะห์'); } }
 function resetDemo() { if (store.resetDemo && confirm('ล้างข้อมูลทดลองทั้งหมด?')) { store.resetDemo(); S.report = null; toast('ล้างข้อมูลแล้ว'); } }
 
@@ -1469,13 +1501,18 @@ let custCartBg = null, unsubTrack = null;
 function startCustomer() {
   document.body.classList.add('customer');
   $('#cust').classList.remove('hidden');
-  $('#c-table').textContent = TABLE ? 'โต๊ะ ' + TABLE : 'สั่งกลับบ้าน';
+  $('#c-table').innerHTML = TABLE ? 'โต๊ะ ' + esc(TABLE) : ic('bag') + 'มารับเองที่ร้าน';
+  document.body.classList.toggle('cust-pickup', PICKUP);
   S.cart = loadLocal('cart_' + TABLE, []);
   renderCust();
   const last = loadLocal('lastOrder_' + TABLE, null);
   if (last) trackOrder(last, true);
 }
 function renderCust() {
+  const closed = PICKUP && !pickupOpen();
+  $('#c-closed').classList.toggle('hidden', !closed);
+  $('#c-pickup-info').classList.toggle('hidden', !PICKUP || closed);
+  if (PICKUP) $('#c-prep').textContent = prepMin();
   renderCats($('#c-cats'), renderCust, true);
   const list = filteredMenu('', true);
   $('#c-grid').innerHTML = list.length ? menuGridHtml(list, false) : '<div class="empty">ยังไม่มีเมนู</div>';
@@ -1486,7 +1523,7 @@ function renderCustBar() {
   S.cart = S.cart.filter(c => S.menu.some(m => m.id === c.itemId && m.available !== false));
   saveLocal('cart_' + TABLE, S.cart);
   const n = S.cart.reduce((a, c) => a + c.qty, 0);
-  $('#c-bar').classList.toggle('hidden', !n);
+  $('#c-bar').classList.toggle('hidden', !n || (PICKUP && !pickupOpen()));
   $('#c-count').textContent = n;
   $('#c-total').textContent = '฿' + money(calcTotals(cartSubtotal(), 0, S.settings).total);
 }
@@ -1500,21 +1537,38 @@ function renderCustCartModal() {
   custCartBg.querySelector('#cc-body').innerHTML = head('ตะกร้าของคุณ' + (TABLE ? ' · โต๊ะ ' + esc(TABLE) : '')) + cartItemsHtml() +
     (t.service ? '<div class="sumrow small" style="margin-top:8px"><span>Service ' + esc(S.settings.servicePercent) + '%</span><span>' + money(t.service) + '</span></div>' : '') +
     '<div class="sumrow total"><span>รวม</span><span>฿' + money(t.total) + '</span></div>' +
-    (!TABLE ? '<label>ชื่อผู้สั่ง *</label><input id="cc-name" maxlength="20" placeholder="ชื่อเล่น สำหรับเรียกรับ" value="' + esc(saved.name || '') + '">' : '') +
-    '<label>เบอร์โทร <span class="muted">(ไม่บังคับ · ให้ร้านจำเมนูโปรดของคุณ)</span></label><input id="cc-phone" inputmode="tel" maxlength="15" value="' + esc(saved.phone || '') + '">' +
+    (PICKUP ? '<div class="pk-form"><div class="pk-form-h">' + ic('bag') + 'ข้อมูลผู้มารับ</div>' +
+      '<label>ชื่อผู้รับ *</label><input id="cc-name" maxlength="20" autocomplete="name" placeholder="ชื่อเล่น สำหรับเรียกรับ" value="' + esc(saved.name || '') + '">' +
+      '<label>เบอร์โทร *</label><input id="cc-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="12" placeholder="08x-xxx-xxxx" value="' + esc(saved.phone || '') + '">' +
+      '<label>เวลามารับ</label><select id="cc-time">' + pickupSlots().map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('') + '</select></div>'
+    : '<label>เบอร์โทร <span class="muted">(ไม่บังคับ · ให้ร้านจำเมนูโปรดของคุณ)</span></label><input id="cc-phone" inputmode="tel" maxlength="15" value="' + esc(saved.phone || '') + '">') +
     '<label>หมายเหตุถึงร้าน</label><input id="cc-note" maxlength="200">' +
-    '<button class="btn-primary btn-lg" style="width:100%;margin-top:14px" id="cc-send">ยืนยันสั่ง</button>';
+    '<button class="btn-primary btn-lg" style="width:100%;margin-top:14px" id="cc-send">' + (PICKUP ? 'ยืนยันสั่ง · มารับเอง' : 'ยืนยันสั่ง') + '</button>';
   custCartBg.querySelector('#cc-send').onclick = sendCustOrder;
 }
+/** ตัวเลือกเวลามารับ: เร็วที่สุด + ทุก 15 นาที ไม่เกิน 2 ชม. */
+function pickupSlots() {
+  const out = [['', 'เร็วที่สุด (ประมาณ ' + prepMin() + ' นาที)']];
+  const d = new Date(Date.now() + (prepMin() + 10) * 60000);
+  d.setSeconds(0, 0); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15);
+  const end = Date.now() + 120 * 60000, today = new Date().getDate();
+  for (; d.getTime() <= end && d.getDate() === today; d.setMinutes(d.getMinutes() + 15)) { const t = d.toTimeString().slice(0, 5); out.push([t, t + ' น.']); }
+  return out;
+}
+const fmtPhone = p => { const d = String(p).replace(/\D/g, ''); return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : d; };
 async function sendCustOrder() {
   const name = $('#cc-name') ? $('#cc-name').value.trim() : '';
-  const phone = $('#cc-phone').value.trim();
+  const phone = $('#cc-phone').value.trim(), digits = phone.replace(/\D/g, '');
   if (!TABLE && !name) return toast('กรุณาใส่ชื่อ', true);
-  if (phone && phone.replace(/\D/g, '').length < 9) return toast('เบอร์โทรไม่ถูกต้อง', true);
+  if (PICKUP && !digits) return toast('กรุณาใส่เบอร์โทร เพื่อให้ร้านติดต่อได้', true);
+  if (phone && (digits.length < 9 || digits.length > 10)) return toast('เบอร์โทรไม่ถูกต้อง', true);
+  if (PICKUP && !pickupOpen()) return toast('ร้านปิดรับออเดอร์ชั่วคราว', true);
   saveLocal('me', { name, phone });
   const btn = $('#cc-send'); btn.disabled = true;
   try {
-    const o = await run(() => store.createOrder(buildOrder({ source: 'customer', table: TABLE || name, customer: phone ? (name ? name + ' ' : '') + phone : '', note: $('#cc-note').value })));
+    const o = await run(() => store.createOrder(PICKUP
+      ? buildOrder({ source: 'customer', table: name, customer: fmtPhone(phone), note: $('#cc-note').value, extra: { orderType: 'pickup', pickupTime: $('#cc-time').value || '' } })
+      : buildOrder({ source: 'customer', table: TABLE || name, customer: phone ? (name ? name + ' ' : '') + phone : '', note: $('#cc-note').value })));
     S.cart = []; renderCustBar(); closeAllModals();
     saveLocal('lastOrder_' + TABLE, o.id);
     trackOrder(o.id, false);
@@ -1522,6 +1576,7 @@ async function sendCustOrder() {
 }
 function showCustDone(o) {
   closeAllModals();
+  if (isPickupO(o)) return showPickupStatus(o);
   const paid = o.status === 'paid' || o.status === 'served', cancelled = o.status === 'cancelled';
   modal('<div class="done-box"><img class="logo-img" src="' + logoSrc() + '" style="width:64px;height:64px;margin:0 auto 10px">' +
     '<div class="state' + (cancelled ? ' bad' : paid ? ' ok' : '') + '">' + ic(cancelled ? 'x' : paid ? 'check' : 'clock') + '</div>' +
@@ -1531,14 +1586,31 @@ function showCustDone(o) {
     (o.status === 'pending' ? '<p class="muted small">ชำระที่เคาน์เตอร์ หรือสแกนจ่ายด้านล่าง แล้วแสดงสลิปกับพนักงาน</p>' + payQrBox(o.total) : '') +
     '<button class="btn-ghost" style="width:100%;margin-top:14px" onclick="closeModal()">สั่งเพิ่ม</button></div>', { sticky: true });
 }
+/** หน้าติดตามออเดอร์ มารับเอง */
+function showPickupStatus(o) {
+  const paid = o.status === 'paid' || o.status === 'served', done = o.status === 'served', cancelled = o.status === 'cancelled', ready = !!o.readyAt && !done && !cancelled;
+  const step = cancelled ? -1 : done ? 3 : ready ? 2 : 1;
+  const steps = ['ส่งออเดอร์', 'กำลังเตรียม', 'พร้อมรับ', 'รับแล้ว'];
+  modal('<div class="done-box pk-done' + (ready ? ' is-ready' : '') + '"><img class="logo-img" src="' + logoSrc() + '" style="width:56px;height:56px;margin:0 auto 8px">' +
+    '<div class="state' + (cancelled ? ' bad' : ready || done ? ' ok' : '') + '">' + ic(cancelled ? 'x' : done ? 'check' : ready ? 'bell' : 'clock') + '</div>' +
+    '<h3>' + (cancelled ? 'ออเดอร์ถูกยกเลิก' : done ? 'รับเครื่องดื่มแล้ว ขอบคุณค่ะ' : ready ? 'เครื่องดื่มพร้อมแล้ว!' : 'ร้านได้รับออเดอร์แล้ว') + '</h3>' +
+    (ready ? '<p class="pk-ready-msg">มารับที่เคาน์เตอร์ได้เลย แจ้งคิว <b>#' + esc(o.queue) + '</b></p>' : !cancelled && !done ? '<p class="muted small">เปิดหน้านี้ไว้ เมื่อเครื่องดื่มพร้อม หน้าจอจะแจ้งเตือนทันที</p>' : '') +
+    (step >= 0 ? '<div class="pk-steps">' + steps.map((s, i) => '<div class="' + (i < step ? 'done' : i === step ? 'cur' : '') + '"><i></i><span>' + s + '</span></div>').join('') + '</div>' : '') +
+    '<div class="pk-card"><div><span class="muted small">คิว</span><div class="big">' + esc(o.queue) + '</div></div><div class="grow"><b>' + esc(o.table) + '</b><div class="small muted">' + esc(o.customer) + '</div><div class="small">' + esc(pickupTimeTh(o)) + '</div></div></div>' +
+    '<div style="margin:10px 0;font-size:17px">ยอดชำระ <strong>฿' + money(o.total) + '</strong> ' + (paid ? '<span class="pk-paid">ชำระแล้ว</span>' : '') + '</div>' +
+    (!paid && !cancelled ? '<p class="muted small">ชำระตอนมารับ หรือสแกนจ่ายล่วงหน้าแล้วแสดงสลิปกับพนักงาน</p>' + payQrBox(o.total) : '') +
+    '<button class="btn-ghost" style="width:100%;margin-top:14px" onclick="closeModal()">' + (done || cancelled ? 'สั่งใหม่' : 'ดูเมนู / สั่งเพิ่ม') + '</button></div>', { sticky: true });
+  if (ready) { try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {} try { beep(3); } catch (e) {} }
+}
 function trackOrder(id, first) {
   if (unsubTrack) unsubTrack();
   let lastSt = null;
   unsubTrack = store.onOrder(id, o => {
     if (!o) { saveLocal('lastOrder_' + TABLE, null); return; }
-    if (o.status !== lastSt) {
+    const key = o.status + (o.readyAt ? ':ready' : '');
+    if (key !== lastSt) {
       const skip = first && lastSt === null && (o.status === 'served' || o.status === 'cancelled');
-      lastSt = o.status;
+      lastSt = key;
       if (!skip) showCustDone(o);
     }
     if (o.status === 'served' || o.status === 'cancelled') { saveLocal('lastOrder_' + TABLE, null); setTimeout(() => unsubTrack && unsubTrack(), 0); }
@@ -1548,7 +1620,7 @@ function trackOrder(id, first) {
 /* =========================================================
  *  BOOT
  * ========================================================= */
-Object.assign(window, { toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
+Object.assign(window, { setReady, printPickupQr, toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
   loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp, voidOrder, restoreOrder });
 hydrateIcons();
 

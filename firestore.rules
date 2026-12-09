@@ -62,7 +62,8 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly(['dayKey', 'queue', 'createdAt', 'source', 'table', 'customer', 'customerKey',
                                'items', 'itemsText', 'subtotal', 'discount', 'service', 'total',
-                               'paymentMethod', 'received', 'change', 'status', 'note'])
+                               'paymentMethod', 'received', 'change', 'status', 'note',
+                               'orderType', 'pickupTime'])
         && d.source == 'customer'
         && d.status == 'pending'
         && d.paymentMethod == ''
@@ -71,6 +72,9 @@ service cloud.firestore {
         && d.total is number && d.total >= 0 && d.total < 100000
         && d.table is string && d.table.size() <= 30
         && d.note is string && d.note.size() <= 200
+        && (!('orderType' in d) || d.orderType == 'pickup')
+        && (!('pickupTime' in d) || (d.pickupTime is string && d.pickupTime.size() <= 5))
+        && (!('orderType' in d) || (d.customer is string && d.customer.size() >= 9 && d.customer.size() <= 15 && d.table.size() > 0))
         && d.createdAt == request.time
         && d.dayKey is string && d.dayKey.size() == 10
         && d.queue == getAfter(/databases/$(database)/documents/counters/$(d.dayKey)).data.n;
