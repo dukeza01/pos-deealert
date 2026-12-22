@@ -38,7 +38,7 @@ export function analyze(orders, opts = {}) {
   const sold = orders.filter(isSold);
   const voided = orders.filter(o => o.status === 'cancelled' && o.voidPrev);
 
-  const k = { total: 0, count: sold.length, discount: 0, items: 0, cups: 0, free: 0 };
+  const k = { total: 0, count: sold.length, discount: 0, items: 0, cups: 0, free: 0, freeCard: 0 };
   const byMethod = { cash: 0, promptpay: 0, card: 0, platform: 0 };
   const byChannel = {};   // key → {key, name, orders, gross, gp, net}
   let netTotal = 0, gpTotal = 0;
@@ -70,7 +70,7 @@ export function analyze(orders, opts = {}) {
     let qtyInOrder = 0; const orderTemp = emptyTemp();
     for (const it of o.items || []) {
       const q = Number(it.qty) || 0, tk = it.temp || tempOf(it.option);
-      if (it.free) { k.free += q; continue; }          // แก้วแถม: ไม่นับในเมนูขายดี
+      if (it.free) { k.free += q; if (it.card) k.freeCard += q; continue; }          // แก้วแถม: ไม่นับในเมนูขายดี
       qtyInOrder += q; k.items += q; if (tk !== 'other') k.cups += q;
       hourly[h].items += q;
       addTemp(temp, it); addTemp(sl.temp, it); addTemp(orderTemp, it);
@@ -118,7 +118,7 @@ export function analyze(orders, opts = {}) {
   return {
     voids: { count: voided.length, total: r2(voided.reduce((x, o) => x + (Number(o.total) || 0), 0)) },
     channels: Object.values(byChannel).map(c => ({ ...c, gross: r2(c.gross), gp: r2(c.gp), net: r2(c.net), share: k.total ? Math.round(c.gross / k.total * 1000) / 10 : 0 })).sort((a, b) => (a.key === 'store' ? -1 : b.key === 'store' ? 1 : b.gross - a.gross)),
-    kpi: { net: r2(netTotal), gp: r2(gpTotal), total: r2(k.total), count: k.count, avg: k.count ? r2(k.total / k.count) : 0, discount: r2(k.discount), items: k.items, cups: k.cups, free: k.free, days: numDays, perDay: numDays ? r2(k.total / numDays) : 0 },
+    kpi: { net: r2(netTotal), gp: r2(gpTotal), total: r2(k.total), count: k.count, avg: k.count ? r2(k.total / k.count) : 0, discount: r2(k.discount), items: k.items, cups: k.cups, free: k.free, freeCard: k.freeCard, days: numDays, perDay: numDays ? r2(k.total / numDays) : 0 },
     byMethod, byDay, hourly, hourRange, heat, heatAvg, dowDays, peakHour, peakCell,
     slots, topItems, temp: tempShare(temp),
     big: { min: bigOrderMin, count: bigCount, temp: tempShare(bigTemp) },

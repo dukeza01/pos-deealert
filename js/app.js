@@ -5,7 +5,7 @@
 import { esc, r2, money, dayKey, addDays, parseOptions, calcTotals, priceLines, itemsText, customerKey,
   promptPayPayload, emvInfo, emvWithAmount, TEMP_LABEL, allowedToppings, optionPrices,
   isDelivery, channelPrice, autoChannelPrice, channelAddonPrice, autoAddonPrice, groupsOf, defaultChoices, asksSweet, gpOf, roundUp, optKey,
-  loyaltyCfg, memberPhone, countsCup, earnedCups, freeLine } from './core.js';
+  loyaltyCfg, memberPhone, countsCup, earnedCups, freeLine, cardLine, cardQty } from './core.js';
 import { createStore, sampleMenuItems, SHOP_TOPPINGS } from './store.js';
 import { drinkArt, artBg } from './art.js';
 import { analyze, insights, toCSV, DOW } from './analytics.js';
@@ -134,7 +134,7 @@ function maskId(id) { const s = String(id).replace(/\D/g, ''); return s.length >
 /* =========================================================
  *  STATE
  * ========================================================= */
-const S = { channel: loadLocal('channel', 'store'), settings: {}, menu: [], cart: [], staffDisc: false, member: null, redeem: 0, cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
+const S = { channel: loadLocal('channel', 'store'), settings: {}, menu: [], cart: [], staffDisc: false, member: null, redeem: 0, cardFree: 0, cat: 'ทั้งหมด', orders: [], ordFilter: 'pending', user: null, tab: 'pos', report: null, reportOrders: [] };
 let store, unsubOrders = null, knownPending = null;
 const menuMap = () => Object.fromEntries(S.menu.map(m => [m.id, m]));
 /** ส่วนลดพนักงาน (บาท/บิล) — ตั้งค่าได้ที่ ตั้งค่า → ส่วนลดพนักงาน, 0 = ปิดปุ่ม */
@@ -172,6 +172,18 @@ async function loadMember(st, cb) {
   try { st.data = await store.getMember(st.phone); } catch (e) { st.error = friendlyErr(e); }
   st.loading = false; cb();
 }
+/* ---- แก้วแถมจากบัตรสะสมกระดาษ ---- */
+const cardOn = () => S.settings.cardFreeOn !== 'off';
+/** ปุ่มแก้วแถม (บัตร): n = จำนวนที่แถมในบิลนี้ */
+const cardBtnHtml = n => '<div class="card-free' + (n ? ' on' : '') + '"><button data-cf="toggle">' + ic('gift') + '<span class="grow">' + (n ? 'แถม ' + esc(loy().reward) + ' (บัตรสะสม)' : 'แก้วแถม (บัตรสะสมครบ)') + '</span>' + (n ? '' : '<b>ฟรี</b>') + '</button>' +
+  (n ? '<button data-cf="-">' + ic('minus') + '</button><strong>' + n + '</strong><button data-cf="+">' + ic('plus') + '</button>' : '') + '</div>';
+function bindCardBtn(root, get, set) {
+  root.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { const n = get(), k = b.dataset.cf; set(k === 'toggle' ? (n ? 0 : 1) : Math.max(0, Math.min(20, n + (k === '+' ? 1 : -1)))); });
+}
+function setCardFree(d) { S.cardFree = Math.max(0, Math.min(20, S.cardFree + d)); renderCart(); }
+function toggleCardFree() { const on = !S.cardFree; S.cardFree = on ? 1 : 0; renderCart(); toast(on ? 'เพิ่ม ' + loy().reward + ' ฟรี 1 แก้ว · อย่าลืมเก็บ/ประทับบัตร' : 'เอาแก้วแถมออกแล้ว'); }
+/** จากหน้าต่างเช็กแก้วสะสม (ใช้ได้แม้ตะกร้าว่างบนมือถือ) */
+function cardFreeFromMembers() { closeModal(); showTab('pos'); if (isDelivery(curCh())) setChannel('store'); if (!S.cardFree) toggleCardFree(); toggleCartSheet(true); }
 const cartEarn = () => earnedCups(S.cart, menuMap());
 let memTimer = null;
 function onPosPhone(now) {
@@ -199,7 +211,7 @@ function openMembers(phone = '') {
   const c = loy();
   const bg = modal(head('สมาชิกสะสมแก้ว', loyText(c) + ' · ครบแล้วเริ่มนับใหม่') +
     '<input id="mb-q" type="tel" inputmode="tel" maxlength="15" placeholder="กรอกเบอร์โทรลูกค้า" value="' + esc(phone) + '" class="mb-q">' +
-    '<div id="mb-card"></div>' + (isOwner() ? '<div id="mb-list"></div>' : ''), { width: 480 });
+    '<div id="mb-card"></div>' + (cardOn() ? '<button class="mb-paper" onclick="cardFreeFromMembers()">' + ic('gift') + 'ลูกค้ามีบัตรกระดาษครบแล้ว: แถมฟรี 1 แก้ว</button>' : '') + (isOwner() ? '<div id="mb-list"></div>' : ''), { width: 480 });
   const q = bg.querySelector('#mb-q'), card = bg.querySelector('#mb-card'), listEl = bg.querySelector('#mb-list');
   let all = null, cur = '', t = null;
   const drawList = () => {
@@ -462,13 +474,15 @@ const lineDetailHtml = it => { const t = [(it.addons || []).length ? '+ ' + it.a
   return it.sweet || t || chs ? '<div class="small muted line-d">' + chs + sweetChip(it.sweet) + (t ? ' ' + t : '') + '</div>' : ''; };
 
 /** สร้างข้อมูลออเดอร์ (คำนวณราคาจากเมนูล่าสุด) */
-function buildOrder({ source, table = '', customer = '', note = '', discount = 0, discountNote = '', pay = null, ref = '', extra = null }) {
+function buildOrder({ source, table = '', customer = '', note = '', discount = 0, discountNote = '', pay = null, ref = '', extra = null, cardFree = 0 }) {
   const ch = source === 'customer' ? STORE_CH : curCh();
   const free = pay && pay.redeem || 0;
-  const lines = S.cart.length || !free ? priceLines(cartPayload(), menuMap(), priceOpts(ch)) : [];
+  const card = pay ? pay.cardFree || 0 : cardFree;
+  const lines = S.cart.length || !(free || card) ? priceLines(cartPayload(), menuMap(), priceOpts(ch)) : [];
   if (pay) customer = withMember(customer, pay.phone);
   const lo = pay ? loyaltyOf(lines, pay, customer) : null;
   if (free) lines.push(freeLine(loy().reward, free));
+  if (card) lines.push(cardLine(loy().reward, card));
   const t = totalsFor(lines.reduce((a, l) => a + l.lineTotal, 0), discount, ch);
   const o = {
     dayKey: dayKey(), source, table: String(table).slice(0, 30), customer: String(customer).slice(0, 40), customerKey: customerKey(customer),
@@ -622,8 +636,13 @@ function renderPosGrid() {
 function renderCart() {
   renderChannelUI();
   renderPosMember();
-  const fr = S.redeem;
-  $('#pos-cart').innerHTML = S.cart.length || fr ? cartItemsHtml() + (fr ? '<div class="cart-item free"><div class="meta"><div class="ci-name">' + ic('gift') + esc(loy().reward) + ' <span class="lv-free">แถมฟรี</span></div><div class="sub">ใช้แก้วสะสม ' + fr * loy().goal + ' แก้ว</div></div><div class="right"><strong>' + fr + ' แก้ว</strong><div class="ci-total">฿0.00</div></div></div>' : '') : '<div class="empty">' + ic('cart') + '<br>แตะเมนูเพื่อเพิ่มรายการ</div>';
+  const cardOk = cardOn() && !isDelivery(curCh());
+  if (!cardOk) S.cardFree = 0;
+  const cb = $('#card-free-btn'); cb.classList.toggle('hidden', !cardOk); cb.classList.toggle('on', !!S.cardFree);
+  cb.querySelector('span').textContent = S.cardFree ? 'แถมจากบัตร ' + S.cardFree + ' แก้ว' : 'แก้วแถม (บัตรครบ)';
+  const fr = S.redeem + S.cardFree;
+  const freeRow = (q, sub, edit) => q ? '<div class="cart-item free"><div class="meta"><div class="ci-name">' + ic('gift') + esc(loy().reward) + ' <span class="lv-free">แถมฟรี</span></div><div class="sub">' + sub + '</div></div><div class="right">' + (edit ? '<div class="qty"><button onclick="setCardFree(-1)">' + ic(q === 1 ? 'trash' : 'minus') + '</button><strong>' + q + '</strong><button onclick="setCardFree(1)">' + ic('plus') + '</button></div>' : '<strong>' + q + ' แก้ว</strong>') + '<div class="ci-total">฿0.00</div></div></div>' : '';
+  $('#pos-cart').innerHTML = S.cart.length || fr ? cartItemsHtml() + freeRow(S.redeem, 'ใช้แก้วสะสม ' + S.redeem * loy().goal + ' แก้ว') + freeRow(S.cardFree, 'จากบัตรสะสมแก้ว', true) : '<div class="empty">' + ic('cart') + '<br>แตะเมนูเพื่อเพิ่มรายการ</div>';
   const n = cartQty(), del = isDelivery(curCh()), amt = staffDiscAmt();
   if (del || !amt || !n) S.staffDisc = false;
   const t = totalsFor(cartSubtotal(), S.staffDisc ? amt : 0, curCh());
@@ -643,7 +662,7 @@ function renderCart() {
 }
 /* ---- มือถือ: แถบตะกร้าด้านล่าง + ตะกร้าแบบเลื่อนขึ้น ---- */
 function renderCartBar() {
-  const n = cartQty() + S.redeem;
+  const n = cartQty() + S.redeem + S.cardFree;
   document.body.classList.toggle('cart-has', n > 0);
   $('#cb-n').textContent = n;
   $('#cb-label').textContent = 'ดูตะกร้า' + (isDelivery(curCh()) ? ' · ' + curCh().name : '');
@@ -682,23 +701,23 @@ function toggleStaffDisc() {
   S.staffDisc = !S.staffDisc; renderCart();
   toast(S.staffDisc ? 'ใช้ส่วนลดพนักงาน -฿' + money(staffDiscAmt()) : 'ยกเลิกส่วนลดพนักงาน');
 }
-function resetPosInputs() { S.staffDisc = false; S.member = null; S.redeem = 0; S.cart = []; $('#pos-table').value = ''; $('#pos-customer').value = ''; renderCart(); }
-function clearCart() { if (S.cart.length && !confirm('ล้างรายการทั้งหมด?')) return; resetPosInputs(); }
+function resetPosInputs() { S.staffDisc = false; S.member = null; S.redeem = 0; S.cardFree = 0; S.cart = []; $('#pos-table').value = ''; $('#pos-customer').value = ''; renderCart(); }
+function clearCart() { if ((S.cart.length || S.cardFree) && !confirm('ล้างรายการทั้งหมด?')) return; resetPosInputs(); }
 async function holdOrder() {
-  if (!S.cart.length) return toast('ยังไม่มีรายการ', true);
+  if (!S.cart.length && !S.cardFree) return toast('ยังไม่มีรายการ', true);
   const del = isDelivery(curCh());
-  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: del ? '' : $('#pos-table').value, ref: del ? $('#pos-table').value : '', customer: del ? '' : $('#pos-customer').value, ...(S.staffDisc ? { discount: staffDiscAmt(), discountNote: STAFF_DISC_NOTE } : {}) })));
+  const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table: del ? '' : $('#pos-table').value, ref: del ? $('#pos-table').value : '', customer: del ? '' : $('#pos-customer').value, cardFree: S.cardFree, ...(S.staffDisc ? { discount: staffDiscAmt(), discountNote: STAFF_DISC_NOTE } : {}) })));
   const had = S.redeem; resetPosInputs(); toast('พักบิลแล้ว คิว #' + o.queue + (had ? ' · แลกแก้วแถมได้ตอนรับชำระ' : ''));
 }
 
 /* ---------------- Payment ---------------- */
 function openPayNew() {
-  if (!S.cart.length && !S.redeem) return;
+  if (!S.cart.length && !S.redeem && !S.cardFree) return;
   const ch = curCh(), del = isDelivery(ch);
   const table = del ? '' : $('#pos-table').value, ref = del ? $('#pos-table').value.trim() : '', customer = del ? '' : $('#pos-customer').value;
   let draft;
   try { draft = S.cart.length ? buildOrder({ source: 'pos', table, customer, ref }) : { subtotal: 0, items: [] }; } catch (e) { return toast(e.message, true); }
-  openPayModal({ subtotal: draft.subtotal, ch, ref, staff: S.staffDisc, phone: memberPhone(customer), redeem: S.redeem, earn: earnedCups(draft.items, menuMap()), title: del ? 'บันทึกออเดอร์ ' + esc(ch.name) + (ref ? ' · #' + esc(ref) : '') : 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
+  openPayModal({ subtotal: draft.subtotal, ch, ref, staff: S.staffDisc, phone: memberPhone(customer), redeem: S.redeem, cardFree: S.cardFree, earn: earnedCups(draft.items, menuMap()), title: del ? 'บันทึกออเดอร์ ' + esc(ch.name) + (ref ? ' · #' + esc(ref) : '') : 'ชำระเงิน' + (table ? ' · ' + esc(table) : ''), onConfirm: async pay => {
     const o = await run(() => store.createOrder(buildOrder({ source: 'pos', table, customer, ref: pay.ref != null ? pay.ref : ref, discount: pay.discount, pay })));
     resetPosInputs(); return o;
   }});
@@ -715,11 +734,14 @@ function repriced(o) {
 function openPayExisting(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
   const rp = repriced(o), ch = chOf(o.channel);
-  openPayModal({ subtotal: rp.subtotal, ch, ref: o.channelRef || '', phone: memberPhone(o.customer), earn: earnedCups(rp.lines, menuMap()), staff: o.discountNote === STAFF_DISC_NOTE, extra: o.discountNote === STAFF_DISC_NOTE ? r2(Number(o.discount) - staffDiscAmt()) : Number(o.discount) || 0, title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : '') + (isDelivery(ch) ? ' · ' + esc(ch.name) : ''),
+  openPayModal({ subtotal: rp.subtotal, ch, ref: o.channelRef || '', phone: memberPhone(o.customer), cardFree: cardQty(rp.lines), earn: earnedCups(rp.lines, menuMap()), staff: o.discountNote === STAFF_DISC_NOTE, extra: o.discountNote === STAFF_DISC_NOTE ? r2(Number(o.discount) - staffDiscAmt()) : Number(o.discount) || 0, title: 'รับชำระ คิว #' + o.queue + (o.table ? ' · ' + esc(o.table) : '') + (isDelivery(ch) ? ' · ' + esc(ch.name) : ''),
     warn: Math.abs(rp.subtotal - o.subtotal) > 0.001 ? 'ราคาถูกปรับตามเมนูปัจจุบัน (เดิม ฿' + money(o.subtotal) + ')' : '',
     onConfirm: async pay => {
       const t = totalsFor(rp.subtotal, pay.discount, ch);
-      const lines = pay.redeem ? [...rp.lines, freeLine(loy().reward, pay.redeem)] : rp.lines;
+      const lines = rp.lines.filter(l => !l.card);
+      if (pay.redeem) lines.push(freeLine(loy().reward, pay.redeem));
+      if (pay.cardFree) lines.push(cardLine(loy().reward, pay.cardFree));
+      if (!lines.length) throw new Error('ยังไม่มีรายการ');
       const customer = withMember(o.customer, pay.phone), lo = loyaltyOf(rp.lines, pay, isPickupO(o) ? o.table : customer);
       const patch = applyPay({ items: lines, itemsText: itemsText(lines), subtotal: t.subtotal, discount: t.discount, service: t.service, total: t.total }, pay);
       if (o.channel) Object.assign(patch, gpOf(t.total, ch), pay.ref != null ? { channelRef: pay.ref } : {});
@@ -733,11 +755,12 @@ function openPayExisting(id) {
 function openPayModal(ctx) {
   const del = isDelivery(ctx.ch);
   const useLoy = !del && loy().on;
-  let mem = null, redeem = ctx.redeem || 0;
+  let mem = null, redeem = ctx.redeem || 0, cardFree = del ? 0 : ctx.cardFree || 0;
   let method = del ? 'platform' : 'cash', received = 0, staff = !del && !!ctx.staff && staffDiscAmt() > 0;
   const bg = modal(head(ctx.title) +
     (ctx.warn ? '<div class="note-warn">' + esc(ctx.warn) + '</div>' : '') +
     (useLoy ? (ctx.phone ? '' : '<input id="pm-phone" type="tel" inputmode="tel" maxlength="15" placeholder="เบอร์สมาชิก (สะสมแก้ว ไม่บังคับ)" style="margin-bottom:8px">') + '<div id="pm-member"></div>' : '') +
+    (!del && (cardOn() || cardFree) ? '<div id="pm-card"></div>' : '') +
     '<div class="sumrow"><span>รวม</span><span>฿' + money(ctx.subtotal) + '</span></div>' +
     (!del && staffDiscAmt() > 0 ? '<button class="staff-disc-btn" id="pm-staff">' + ic('tag') + '<span>ส่วนลดพนักงาน</span><b></b></button>' : '') +
     '<div class="row" style="margin:6px 0"><span class="grow muted small">ส่วนลดอื่น (บาท หรือ %)</span><input id="pm-disc" placeholder="0 หรือ 10%" style="width:130px;text-align:right" value="' + (ctx.extra > 0 ? esc(ctx.extra) : '') + '"></div>' +
@@ -791,6 +814,8 @@ function openPayModal(ctx) {
     box.innerHTML = mem ? memberStrip(mem, ctx.earn || 0, redeem) : '';
     bindRedeem(box, () => ({ n: redeem, max }), n => { redeem = n; drawMem(); });
   };
+  const drawCard = () => { const box = bg.querySelector('#pm-card'); if (!box) return; box.innerHTML = cardBtnHtml(cardFree); bindCardBtn(box, () => cardFree, n => { cardFree = n; drawCard(); }); };
+  drawCard();
   const setPhone = phone => { if (mem && mem.phone === phone) return; const st = mem = phone ? { phone } : null; if (st) loadMember(st, () => { if (mem === st) drawMem(); }); else drawMem(); };
   if (useLoy && ctx.phone) setPhone(ctx.phone);
   if (bg.querySelector('#pm-phone')) bg.querySelector('#pm-phone').oninput = e => setPhone(memberPhone(e.target.value));
@@ -801,10 +826,10 @@ function openPayModal(ctx) {
     const t = totals();
     if (method === 'cash' && received < t.total) return toast('รับเงินไม่พอ', true);
     if (mem && mem.loading) return toast('กำลังดูแก้วสะสม รอสักครู่', true);
-    if (!(ctx.subtotal > 0) && !redeem && !ctx.earn) return toast('ยังไม่มีรายการ', true);
+    if (!(ctx.subtotal > 0) && !redeem && !cardFree && !ctx.earn) return toast('ยังไม่มีรายการ', true);
     const btn = bg.querySelector('#pm-ok'); btn.disabled = true;
     try {
-      const order = await ctx.onConfirm({ phone: mem ? mem.phone : '', redeem, paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount, discountNote: staff ? STAFF_DISC_NOTE : '', ref: bg.querySelector('#pm-ref') ? bg.querySelector('#pm-ref').value.trim() : null });
+      const order = await ctx.onConfirm({ phone: mem ? mem.phone : '', redeem, cardFree, paymentMethod: method, received: method === 'cash' ? received : t.total, discount: t.discount, discountNote: staff ? STAFF_DISC_NOTE : '', ref: bg.querySelector('#pm-ref') ? bg.querySelector('#pm-ref').value.trim() : null });
       closeModal(bg); showReceipt(order);
       if (loadLocal('autoPrint', false)) printReceipt(order);
     } catch (e) { btn.disabled = false; }
@@ -816,7 +841,7 @@ function openPayModal(ctx) {
 function receiptHtml(o) {
   const s = S.settings, vat = Number(s.vatPercent) || 0, vatAmt = vat ? r2(o.total * vat / (100 + vat)) : 0;
   const isBill = o.status === 'pending';
-  const lines = (o.items || []).map(it => '<tr><td colspan="2">' + esc(it.name) + (it.option ? ' (' + esc(it.option) + ')' : '') + (it.free ? ' (แถมฟรี)' : '') + '</td></tr>' +
+  const lines = (o.items || []).map(it => '<tr><td colspan="2">' + esc(it.name) + (it.option ? ' (' + esc(it.option) + ')' : '') + (it.card ? ' (แถมฟรี-บัตรสะสม)' : it.free ? ' (แถมฟรี)' : '') + '</td></tr>' +
     '<tr><td style="padding-left:8px">' + it.qty + ' x ' + money(it.unitPrice) + ((it.choices || []).length ? '<br>' + it.choices.map(c => esc(c.name)).join(', ') : '') + ((it.addons || []).length ? '<br>+ ' + it.addons.map(a => esc(a.name)).join(' + ') : '') + (it.sweet ? '<br>' + esc(it.sweet) : '') + (it.note ? '<br>* ' + esc(it.note) : '') + '</td><td class="right">' + money(it.lineTotal) + '</td></tr>').join('');
   let qr = '';
   if (isBill) { const q = payQr(o.total); if (q && q.src) qr = '<hr><div class="c">สแกนจ่าย · ' + esc(q.label) + '</div><img class="qr" src="' + q.src + '">' + (q.note ? '<div class="c">' + esc(q.note) + ' ฿' + money(o.total) + '</div>' : ''); }
@@ -911,7 +936,7 @@ function renderOrders() {
         '<span class="st-tag">' + ic(STATUS_IC[o.status]) + STATUS_TH[o.status] + '</span></div>' +
       (pk ? '<div class="oc-pickup"><a class="pk-tel" href="' + esc(telHref(o.customer)) + '">' + ic('phone') + esc(o.customer || '-') + '</a><span class="pk-time' + (o.pickupTime ? ' set' : '') + '">' + ic('clock') + esc(pickupTimeTh(o)) + '</span>' +
         (o.readyAt && live ? '<span class="pk-ready">' + ic('bell') + 'แจ้งพร้อมรับแล้ว ' + new Date(o.readyAt).toTimeString().slice(0, 5) + '</span>' : '') + '</div>' : '') +
-      '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') + (it.free ? ' <span class="lv-free">แถมฟรี</span>' : '') +
+      '<ul class="oc-items">' + o.items.map(it => '<li><span class="oc-qty">' + it.qty + '×</span><div class="grow"><b>' + esc(it.name) + '</b>' + (it.option ? ' <span class="' + optClass(it.option) + ' mini-pill">' + esc(it.option) + '</span>' : '') + (it.free ? ' <span class="lv-free">แถมฟรี' + (it.card ? ' · บัตร' : '') + '</span>' : '') +
         lineDetailHtml(it) + '</div></li>').join('') + '</ul>' +
       (o.loyalty && o.status !== 'cancelled' ? '<div class="oc-loy">' + ic('cup') + 'สะสม +' + o.loyalty.earned + ' แก้ว' + (o.loyalty.free ? ' · แถม ' + o.loyalty.free + ' แก้ว' : '') + ' → ' + o.loyalty.after + '/' + o.loyalty.goal + '</div>' : '') +
       (o.note ? '<div class="oc-note">' + ic('edit') + esc(o.note) + '</div>' : '') +
@@ -1331,7 +1356,7 @@ const SETTING_FIELDS = [
   ['sweetLevels', 'ระดับความหวาน (คั่นด้วย ,)'], ['toppings', 'ท็อปปิ้ง (ชื่อ:ราคา คั่นด้วย ,)'], ['logoUrl', 'ลิงก์โลโก้ (เว้นว่าง = โลโก้ Dee Alert)'],
   ['receiptLogo', 'โลโก้บนใบเสร็จ', 'select', { on: 'แสดง', off: 'ไม่แสดง' }],
   ['pickupOn', 'รับออเดอร์ "มารับเอง" ผ่าน QR', 'select', { on: 'เปิดรับ', off: 'ปิดชั่วคราว' }], ['pickupPrep', 'เวลาเตรียมโดยประมาณ (นาที)', 'number'],
-  ['loyaltyOn', 'สะสมแก้วด้วยเบอร์โทร', 'select', { on: 'เปิด', off: 'ปิด' }], ['loyaltyGoal', 'ซื้อครบกี่แก้ว แถม 1 แก้ว', 'number'], ['loyaltyReward', 'แก้วที่แถม']
+  ['loyaltyOn', 'สะสมแก้วด้วยเบอร์โทร', 'select', { on: 'เปิด', off: 'ปิด' }], ['loyaltyGoal', 'ซื้อครบกี่แก้ว แถม 1 แก้ว', 'number'], ['loyaltyReward', 'แก้วที่แถม'], ['cardFreeOn', 'ปุ่มแก้วแถม (บัตรสะสมกระดาษ)', 'select', { on: 'แสดง', off: 'ซ่อน' }]
 ];
 function renderSettings() {
   $('#set-form').innerHTML = SETTING_FIELDS.map(([k, t, type, opts]) => {
@@ -1591,7 +1616,7 @@ function renderReport() {
       stat('จำนวนบิล', a.kpi.count.toLocaleString(), 'เฉลี่ย ' + money(a.kpi.avg) + ' บาท/บิล', 'amber', 'receipt') +
       stat('เฉลี่ยต่อวัน', '฿' + money(a.kpi.perDay), Math.round(a.kpi.count / Math.max(1, a.kpi.days)) + ' บิล/วัน', 'green', 'chart') +
       stat('เครื่องดื่มที่ขาย', a.kpi.cups.toLocaleString() + ' แก้ว', 'สินค้าทั้งหมด ' + a.kpi.items.toLocaleString() + ' ชิ้น', 'coffee', 'cup') +
-      (a.kpi.free ? stat('แก้วแถม', a.kpi.free.toLocaleString() + ' แก้ว', 'แลกจากแก้วสะสม', 'green', 'gift') : '') +
+      (a.kpi.free ? stat('แก้วแถม', a.kpi.free.toLocaleString() + ' แก้ว', 'เบอร์โทร ' + (a.kpi.free - a.kpi.freeCard) + ' · บัตรสะสม ' + a.kpi.freeCard, 'green', 'gift') : '') +
       (a.voids.count ? stat('บิลที่ยกเลิก', a.voids.count + ' บิล', 'มูลค่า ฿' + money(a.voids.total) + ' (ไม่นับในยอดขาย)', 'rose', 'x') : '') +
       (a.kpi.gp ? stat('ยอดสุทธิหลังหัก GP', '฿' + money(a.kpi.net), 'GP เดลิเวอรี่ -฿' + money(a.kpi.gp), 'teal', 'bike') : '') +
     '</div>' +
@@ -1792,7 +1817,7 @@ function trackOrder(id, first) {
 /* =========================================================
  *  BOOT
  * ========================================================= */
-Object.assign(window, { openMembers, onPosPhone, setReady, printPickupQr, toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
+Object.assign(window, { setCardFree, toggleCardFree, cardFreeFromMembers, openMembers, onPosPhone, setReady, printPickupQr, toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
   loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp, voidOrder, restoreOrder });
 hydrateIcons();
 

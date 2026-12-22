@@ -169,6 +169,9 @@ export function memberPhone(s) {
 export const countsCup = m => !m ? false : m.loyalty === true || m.loyalty === false ? m.loyalty : !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake|snack/i.test(m.category || '');
 export const earnedCups = (lines, menuMap = {}) => (lines || []).reduce((a, l) => a + (!l.free && countsCup(menuMap[l.itemId] || l) ? Number(l.qty) || 0 : 0), 0);
 export const freeLine = (reward, qty) => ({ itemId: 'reward', name: reward, category: 'แก้วแถม', option: '', temp: tempOf(reward), addons: [], choices: [], sweet: '', note: '', qty, unitPrice: 0, lineTotal: 0, free: true });
+/** แก้วแถมจากบัตรสะสมกระดาษ (ไม่ผูกกับเบอร์ ไม่ตัดแก้วสะสมในระบบ) */
+export const cardLine = (reward, qty) => ({ ...freeLine(reward, qty), itemId: 'reward-card', card: true });
+export const cardQty = lines => (lines || []).reduce((a, l) => a + (l.card ? Number(l.qty) || 0 : 0), 0);
 /** op: earn = ชำระเงิน, void = ยกเลิกบิล (คืนแต้ม), restore = กู้คืนบิล → ข้อมูลสมาชิกใหม่ */
 export function applyLoyalty(member, loy, op = 'earn') {
   const m = { name: '', cups: 0, total: 0, redeemed: 0, ...(member || {}) };

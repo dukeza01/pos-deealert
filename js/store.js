@@ -12,7 +12,7 @@ const FB = p => `https://www.gstatic.com/firebasejs/${FB_VER}/${p}.js`;
 export const DEFAULT_SETTINGS = {
   shopName: 'Dee Alert ดีอะเลิร์ท', address: '', phone: '', taxId: '',
   promptpayId: '', promptpayName: '', vatPercent: '0', servicePercent: '0', staffDiscount: '5', pickupOn: 'on', pickupPrep: '10',
-  loyaltyOn: 'on', loyaltyGoal: '10', loyaltyReward: 'ชาเขียวปั่น',
+  loyaltyOn: 'on', loyaltyGoal: '10', loyaltyReward: 'ชาเขียวปั่น', cardFreeOn: 'on',
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
   sweetLevels: 'ไม่หวาน,หวานน้อย,หวาน 50%,หวานปกติ,หวานมาก',
   toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
