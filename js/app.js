@@ -290,7 +290,8 @@ const telHref = p => 'tel:' + String(p || '').replace(/[^\d+]/g, '');
 /* =========================================================
  *  MENU GRID / ITEM MODAL / CART
  * ========================================================= */
-const TEMP_CLASS = { ร้อน: 'hot', เย็น: 'iced', ปั่น: 'blended' };
+const LARGE = 'เย็นแก้วใหญ่';
+const TEMP_CLASS = { ร้อน: 'hot', เย็น: 'iced', ปั่น: 'blended', [LARGE]: 'iced lgcup' };
 const optClass = name => 't-pill ' + (TEMP_CLASS[name] || 'other');
 const toppingsOf = m => allowedToppings(m, S.settings.toppings);
 const isDrinkMenu = m => asksSweet(m);
@@ -344,7 +345,7 @@ function itemCard(m, showOff) {
   const img = m.image ? '<span class="bgblur"></span><img src="' + esc(m.image) + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="fitImg(this)" onerror="this.remove()">' : drinkArt(m);
   const ops = optionPrices(m, curCh());
   const pills = ops.length
-    ? ops.map(o => '<button class="' + optClass(o.name) + '" data-opt="' + esc(o.name) + '"><span>' + esc(o.name) + '</span><b>' + fmtPrice(o.price) + '</b></button>').join('')
+    ? ops.map(o => '<button class="' + optClass(o.name) + '" data-opt="' + esc(o.name) + '"><span>' + esc(o.name === LARGE && ops.length > 1 ? 'แก้วใหญ่' : o.name) + '</span><b>' + fmtPrice(o.price) + '</b></button>').join('')
     : '<button class="t-pill other" data-opt=""><span>ราคา</span><b>' + fmtPrice(channelPrice(m, '', curCh())) + '</b></button>';
   return '<div class="card' + (m.available === false && showOff ? ' off' : '') + '" data-id="' + esc(m.id) + '">' +
     '<div class="img' + (m.image ? ' photo' : '') + '" style="background:' + (m.image ? 'var(--cream)' : artBg(m)) + '">' + img + (inCart ? '<span class="incart">' + inCart + '</span>' : '') + '</div>' +
@@ -1253,7 +1254,50 @@ function importShopMenu() {
   bg.querySelector('#imp-add').onclick = () => go(false);
   bg.querySelector('#imp-replace').onclick = () => go(true);
 }
-const TEMPS_FORM = ['ร้อน', 'เย็น', 'ปั่น'];
+const TEMPS_FORM = ['ร้อน', 'เย็น', 'ปั่น', LARGE];
+/** เพิ่ม/แก้ราคาแก้วใหญ่ทีเดียวทั้งหมวด (ค่าเริ่มต้น: หมวดกาแฟ 55 บาท, อเมริกาโน่ 50 บาท) */
+function openLargeCup() {
+  const cats = categories().slice(1);
+  if (!cats.length) return toast('ยังไม่มีเมนู', true);
+  let cat = cats.find(c => /กาแฟ|coffee/i.test(c)) || cats[0];
+  const largeOf = m => optionPrices(m).find(o => o.name === LARGE);
+  const bg = modal(head('ราคาแก้วใหญ่', 'ติ๊กเมนูที่มีแก้วใหญ่ แล้วใส่ราคาต่อแก้ว ราคาแก้วเดิมไม่เปลี่ยน') +
+    '<div class="cat-pick" id="lc-cats">' + cats.map(c => '<span class="chip" data-c="' + esc(c) + '">' + esc(c) + '</span>').join('') + '</div><div id="lc-list"></div>' +
+    '<button class="btn-primary btn-lg" style="width:100%;margin-top:14px" id="lc-save">บันทึก</button>', { sticky: true, width: 500 });
+  const box = bg.querySelector('#lc-list');
+  const draw = () => {
+    bg.querySelectorAll('#lc-cats .chip').forEach(c => c.classList.toggle('active', c.dataset.c === cat));
+    const list = S.menu.filter(m => m.category === cat), coffee = /กาแฟ|coffee/i.test(cat), has = list.some(largeOf);
+    box.innerHTML = '<div class="price-rows lc-rows">' + list.map(m => { const l = largeOf(m), on = l || coffee && !has;
+      const now = optionPrices(m).filter(o => o.name !== LARGE).map(o => o.name + ' ' + fmtPrice(o.price)).join(' · ') || fmtPrice(m.price);
+      return '<label class="price-row iced' + (on ? ' on' : '') + '" data-id="' + esc(m.id) + '"><input type="checkbox"' + (on ? ' checked' : '') + '><span class="pn">' + esc(m.name) + '<small>' + esc(now) + '</small></span><span class="baht">฿</span><input type="number" min="1" step="1" value="' + (l ? l.price : /^(อเมริกาโน่|americano)$/i.test(m.name.trim()) ? 50 : 55) + '"' + (on ? '' : ' disabled') + '></label>'; }).join('') + '</div>';
+    box.querySelectorAll('.price-row').forEach(r => { const [cb, inp] = r.querySelectorAll('input'); cb.onchange = () => { inp.disabled = !cb.checked; r.classList.toggle('on', cb.checked); }; });
+  };
+  bg.querySelectorAll('#lc-cats .chip').forEach(c => c.onclick = () => { cat = c.dataset.c; draw(); });
+  bg.querySelector('#lc-save').onclick = async e => {
+    const jobs = [];
+    for (const r of box.querySelectorAll('.price-row')) {
+      const m = S.menu.find(x => x.id === r.dataset.id), [cb, inp] = r.querySelectorAll('input'), v = r2(Number(inp.value)); if (!m) continue;
+      const old = largeOf(m);
+      if (cb.checked && !(v > 0)) return toast('ใส่ราคาแก้วใหญ่ของ ' + m.name, true);
+      if (cb.checked ? old && old.price === v : !old) continue;
+      const item = cleanMenu(m), rows = optionPrices(m).filter(o => o.name !== LARGE).map(o => ({ name: o.name, price: o.price }));
+      if (!cb.checked && !rows.length) return toast(m.name + ' มีแต่แก้วใหญ่ ให้แก้ที่ฟอร์มเมนู', true);
+      if (!rows.length) {   // เมนูราคาเดียว: ราคาเดิมกลายเป็น "แก้วปกติ"
+        rows.push({ name: 'แก้วปกติ', price: Number(m.price) });
+        item.channelPrices = Object.fromEntries(Object.entries(m.channelPrices || {}).map(([c, mp]) => [c, mp && mp['-'] != null ? { 'แก้วปกติ': mp['-'] } : mp || {}]));
+      }
+      if (cb.checked) rows.push({ name: LARGE, price: v });
+      item.price = Math.min(...rows.map(x => x.price));
+      item.options = rows.map(x => x.name + ':' + r2(x.price - item.price)).join(', ');
+      jobs.push(item);
+    }
+    if (!jobs.length) { closeModal(bg); return toast('ไม่มีอะไรเปลี่ยน'); }
+    e.currentTarget.disabled = true; const btn = e.currentTarget;
+    try { await run(async () => { for (const j of jobs) await store.saveMenuItem(j); }); closeModal(bg); toast('บันทึกแก้วใหญ่แล้ว ' + jobs.length + ' เมนู'); } catch (err) { btn.disabled = false; }
+  };
+  draw();
+}
 function openMenuForm(id) {
   const m = S.menu.find(x => x.id === id) || { name: '', category: S.cat !== 'ทั้งหมด' ? S.cat : '', price: '', options: '', image: '', available: true, sort: S.menu.length + 1, addons: null };
   let image = m.image || '';
@@ -1269,7 +1313,7 @@ function openMenuForm(id) {
       '<label>หมวดหมู่</label><div class="cat-pick" id="mf-catpick">' + categories().slice(1).map(c => '<span class="chip" data-c="' + esc(c) + '">' + esc(c) + '</span>').join('') + '</div>' +
       '<input id="mf-cat" value="' + esc(m.category) + '" placeholder="หรือพิมพ์หมวดใหม่" style="margin-top:6px"></div></div>' +
     '<div class="mf-switches">' +
-      '<label class="toggle big"><input type="checkbox" id="mf-temp-on"' + (ops.length ? ' checked' : '') + '><span></span><b>มีตัวเลือก ร้อน / เย็น / ปั่น</b><small>ปิด = ขายราคาเดียว เช่น น้ำเปล่า ขนม</small></label>' +
+      '<label class="toggle big"><input type="checkbox" id="mf-temp-on"' + (ops.length ? ' checked' : '') + '><span></span><b>มีตัวเลือก ร้อน / เย็น / ปั่น / แก้วใหญ่</b><small>ปิด = ขายราคาเดียว เช่น น้ำเปล่า ขนม</small></label>' +
       '<label class="toggle big"><input type="checkbox" id="mf-sweet"' + (asksSweet(m) ? ' checked' : '') + '><span></span><b>ให้เลือกระดับความหวาน</b><small>ปิดสำหรับเมนูที่ไม่ต้องถามความหวาน</small></label>' +
       '<label class="toggle big"><input type="checkbox" id="mf-loy"' + (countsCup(m) ? ' checked' : '') + '><span></span><b>นับแก้วสะสม</b><small>ปิดสำหรับเมนูที่ไม่ร่วมโปรแก้วแถม เช่น น้ำเปล่า ขนม</small></label>' +
     '</div>' +
@@ -1850,7 +1894,7 @@ function trackOrder(id, first) {
 /* =========================================================
  *  BOOT
  * ========================================================= */
-Object.assign(window, { requestFree, unfreeCart, removeCart, cardFreeFromMembers, openMembers, onPosPhone, setReady, printPickupQr, toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
+Object.assign(window, { openLargeCup, requestFree, unfreeCart, removeCart, cardFreeFromMembers, openMembers, onPosPhone, setReady, printPickupQr, toggleStaffDisc, renderPosGrid, clearCart, holdOrder, openPayNew, openPayExisting, printById, setStatus, openMenuForm, toggleAvail, delMenu,
   loadReport, toggleExport, exportCSV, saveSettingsForm, printTableQrs, seedDemo, resetDemo, logout, closeModal, changeQty, openCustCart, placeholderHtml, editCartItem, importShopMenu, showEmailLogin, changePasscode, toggleNotifPanel, markAllRead, clearNotifs, notify, setChannel, toggleCartSheet, toggleFullscreen, installApp, voidOrder, restoreOrder });
 hydrateIcons();
 

@@ -1092,3 +1092,15 @@ body.customer .menu-area .grid{grid-template-columns:repeat(auto-fill,minmax(168
 .pm-fr svg{width:16px;height:16px;color:#1f7a4d}
 .pm-fr button{min-height:34px;padding:4px 10px;font-size:13px}
 .modal .card-btn{width:100%;padding:9px 12px;min-height:42px;margin:0 0 8px}
+
+/* ===== v19: แก้วใหญ่ ===== */
+.card .pills{flex-wrap:wrap}
+.card .pills .t-pill:not(.lgcup){flex:1 1 0;min-width:0}
+.card .pills .t-pill.lgcup:not(:only-child){flex:1 0 100%;flex-direction:row;gap:8px;min-height:40px;border-color:#8fbdf0;background:#d6e8fd}
+.pills.static{flex-wrap:wrap}
+.lc-rows{margin-top:12px;max-height:50vh;overflow:auto}
+.lc-rows .pn small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.price-row .pn{width:auto;min-width:80px;white-space:nowrap}
+.lc-rows .pn{flex:1;min-width:0;white-space:normal}
+.pills.static .lgcup:not(:only-child){flex:1 0 100%}
+.pills.static .t-pill span{white-space:nowrap}
