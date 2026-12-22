@@ -1070,3 +1070,25 @@ body.customer .menu-area .grid{grid-template-columns:repeat(auto-fill,minmax(168
   .pos-cart .cart-head{padding-top:10px;padding-bottom:10px}
   .pos-cart .cart-foot{padding-top:8px;padding-bottom:10px}
 }
+
+/* ===== v18: แก้วแถมเลือกเมนูได้ ===== */
+.free-banner{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;background:#1f7a4d;color:#fff;border-radius:14px;padding:10px 14px;margin-bottom:12px;box-shadow:0 8px 20px -8px rgba(20,97,58,.6)}
+.free-banner.hidden{display:none}
+.free-banner svg{width:20px;height:20px;flex:0 0 auto}
+.free-banner button{background:#fff;color:#14613a;border-color:#fff;min-height:36px}
+.fr-acts{display:flex;align-items:center;gap:6px}
+.fr-acts button{min-height:34px;padding:4px 10px;font-size:13px}
+.cart-item.free .meta{cursor:pointer}
+.lv-used{display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:600;font-size:13.5px;color:#14613a}
+.lv-used svg{width:16px;height:16px}
+.pf-list{display:flex;flex-direction:column;gap:8px}
+.pf-list button{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 14px;min-height:56px;border-radius:14px;white-space:normal}
+.pf-list button:hover{border-color:#1f7a4d;background:#f2f8f4}
+.pf-list small{display:block;color:var(--muted);font-weight:400}
+.pf-list svg{color:#1f7a4d}
+.pf-p{font-weight:600;font-variant-numeric:tabular-nums}
+.pf-new{width:100%;margin-top:10px;min-height:46px;border-style:dashed}
+.pm-fr{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}
+.pm-fr svg{width:16px;height:16px;color:#1f7a4d}
+.pm-fr button{min-height:34px;padding:4px 10px;font-size:13px}
+.modal .card-btn{width:100%;padding:9px 12px;min-height:42px;margin:0 0 8px}

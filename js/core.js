@@ -96,7 +96,7 @@ export const optionPrices = (m, ch) => parseOptions(m.options).map(o => ({ ...o,
  * items: [{itemId, option, addons:[ชื่อท็อปปิ้ง], sweet, note, qty}]  menuMap: {id: menuItem}
  * opts.toppings: รายการท็อปปิ้งของร้าน "เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10"
  */
-export function priceLines(items, menuMap, { requireAvailable = true, toppings = '', channel = null, groups = [] } = {}) {
+export function priceLines(items, menuMap, { requireAvailable = true, toppings = '', channel = null, groups = [], allowFree = false } = {}) {
   if (!Array.isArray(items) || !items.length) throw new Error('ยังไม่มีรายการสินค้า');
   if (items.length > 50) throw new Error('รายการมากเกินไป');
   return items.map(it => {
@@ -137,13 +137,14 @@ export function priceLines(items, menuMap, { requireAvailable = true, toppings =
     return {
       itemId: m.id, name: m.name, category: m.category || '', option, temp: tempOf(option), addons, choices,
       sweet: String(it.sweet || '').slice(0, 30), note: String(it.note || '').slice(0, 100),
-      qty, unitPrice, lineTotal: r2(unitPrice * qty)
+      qty, unitPrice, lineTotal: r2(unitPrice * qty),
+      ...(allowFree && it.free ? { free: true, card: !!it.card, listPrice: unitPrice, unitPrice: 0, lineTotal: 0 } : {})
     };
   });
 }
 
 const addonText = l => (l.choices && l.choices.length ? ' [' + l.choices.map(c => c.name).join(', ') + ']' : '') + (l.addons && l.addons.length ? ' + ' + l.addons.map(a => a.name).join(' + ') : '');
-export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + addonText(l) + ' x' + l.qty).join(', ');
+export const itemsText = lines => lines.map(l => l.name + (l.option ? ' (' + l.option + ')' : '') + addonText(l) + ' x' + l.qty + (l.free ? ' [แถม]' : '')).join(', ');
 
 /** คีย์ลูกค้า: เบอร์โทร (ตัวเลขล้วน) หรือชื่อ (ตัวเล็ก) */
 export function customerKey(s) {
@@ -156,9 +157,9 @@ export function customerKey(s) {
 
 /* ---------------- สะสมแก้ว (ซื้อครบ N แก้ว แถม 1) ----------------
  * members/{เบอร์} = { name, cups: แก้วที่สะสมอยู่รอบนี้, total: แก้วสะสมทั้งหมด, redeemed: จำนวนแก้วแถมที่รับไป }
- * order.loyalty   = { phone, earned, free, used, goal, reward, before, after }
+ * order.loyalty   = { phone, earned, free, used, goal, before, after }
  */
-export const loyaltyCfg = (s = {}) => ({ on: s.loyaltyOn !== 'off', goal: Math.max(1, Math.floor(Number(s.loyaltyGoal)) || 10), reward: String(s.loyaltyReward || '').trim() || 'ชาเขียวปั่น' });
+export const loyaltyCfg = (s = {}) => ({ on: s.loyaltyOn !== 'off', goal: Math.max(1, Math.floor(Number(s.loyaltyGoal)) || 10) });
 /** เบอร์สมาชิก (ตัวเลขล้วน 0xxxxxxxxx) หรือ '' ถ้าไม่ใช่เบอร์โทร */
 export function memberPhone(s) {
   const k = customerKey(s);
@@ -168,10 +169,22 @@ export function memberPhone(s) {
 /** เมนูนี้นับแก้วไหม (ตั้งรายเมนูได้ ถ้าไม่ตั้ง = นับทุกอย่างยกเว้นขนม/อาหาร) */
 export const countsCup = m => !m ? false : m.loyalty === true || m.loyalty === false ? m.loyalty : !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake|snack/i.test(m.category || '');
 export const earnedCups = (lines, menuMap = {}) => (lines || []).reduce((a, l) => a + (!l.free && countsCup(menuMap[l.itemId] || l) ? Number(l.qty) || 0 : 0), 0);
-export const freeLine = (reward, qty) => ({ itemId: 'reward', name: reward, category: 'แก้วแถม', option: '', temp: tempOf(reward), addons: [], choices: [], sweet: '', note: '', qty, unitPrice: 0, lineTotal: 0, free: true });
-/** แก้วแถมจากบัตรสะสมกระดาษ (ไม่ผูกกับเบอร์ ไม่ตัดแก้วสะสมในระบบ) */
-export const cardLine = (reward, qty) => ({ ...freeLine(reward, qty), itemId: 'reward-card', card: true });
+/* แก้วแถม = รายการปกติที่ลูกค้าเลือกเอง แต่ราคา 0: { free: true, card: true=บัตรกระดาษ / false=แก้วสะสมจากเบอร์, listPrice: ราคาเต็ม } */
+export const telQty = lines => (lines || []).reduce((a, l) => a + (l.free && !l.card ? Number(l.qty) || 0 : 0), 0);
 export const cardQty = lines => (lines || []).reduce((a, l) => a + (l.card ? Number(l.qty) || 0 : 0), 0);
+export const canBeFree = (l, menuMap = {}) => !l.free && countsCup(menuMap[l.itemId] || l);
+/** ทำ 1 แก้วของรายการที่ i ให้ฟรี (แยกบรรทัดถ้ามีหลายแก้ว) */
+export function markFree(lines, i, card) {
+  const l = lines[i], out = lines.slice(), f = { ...l, qty: 1, free: true, card: !!card, listPrice: l.unitPrice, unitPrice: 0, lineTotal: 0 };
+  l.qty > 1 ? out.splice(i, 1, { ...l, qty: l.qty - 1, lineTotal: r2(l.unitPrice * (l.qty - 1)) }, f) : out.splice(i, 1, f);
+  return out;
+}
+/** คืนรายการแถมเป็นราคาปกติ (test = เลือกเฉพาะบางรายการ) */
+export const unfree = (lines, test = () => true) => lines.map((l, i) => {
+  if (!l.free || l.listPrice == null || !test(l, i)) return l;
+  const { free, card, listPrice, ...o } = l;
+  return { ...o, unitPrice: listPrice, lineTotal: r2(listPrice * l.qty) };
+});
 /** op: earn = ชำระเงิน, void = ยกเลิกบิล (คืนแต้ม), restore = กู้คืนบิล → ข้อมูลสมาชิกใหม่ */
 export function applyLoyalty(member, loy, op = 'earn') {
   const m = { name: '', cups: 0, total: 0, redeemed: 0, ...(member || {}) };

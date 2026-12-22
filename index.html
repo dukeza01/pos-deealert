@@ -51,6 +51,7 @@
     <section class="page" id="page-pos">
       <div class="pos-menu">
         <div class="ch-banner hidden" id="ch-banner"></div>
+        <div class="free-banner hidden" id="free-banner"><i data-ic="gift"></i><span class="grow"><b>แตะเมนูที่ลูกค้าเลือก</b> แก้วนี้แถมฟรี</span><button onclick="requestFree()">ยกเลิก</button></div>
         <div class="pos-top"><div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div><button id="member-btn" onclick="openMembers()"><i data-ic="gift"></i>เช็กแก้วสะสม</button></div>
         <div class="cats" id="pos-cats"></div>
         <div id="pos-grid" class="menu-area"></div>
@@ -75,7 +76,7 @@
           <div class="sumrow small disc-row hidden" id="pos-disc-row"><span>ส่วนลดพนักงาน</span><span id="pos-disc" class="num">-0.00</span></div>
           <div class="sumrow small hidden" id="pos-svc-row"><span>Service <span id="pos-svc-p"></span>%</span><span id="pos-svc" class="num">0.00</span></div>
           <div class="sumrow total"><span>ยอดสุทธิ</span><span id="pos-total">฿0.00</span></div>
-          <div class="cart-btns"><button class="card-btn hidden" id="card-free-btn" onclick="toggleCardFree()"><i data-ic="gift"></i><span>แก้วแถม (บัตรครบ)</span></button><button class="staff-disc-btn hidden" id="staff-disc-btn" onclick="toggleStaffDisc()"><i data-ic="tag"></i><span>ส่วนลดพนักงาน</span><b id="staff-disc-amt">฿5</b></button></div>
+          <div class="cart-btns"><button class="card-btn hidden" id="card-free-btn" onclick="requestFree('card')"><i data-ic="gift"></i><span>แก้วแถม (บัตรครบ)</span></button><button class="staff-disc-btn hidden" id="staff-disc-btn" onclick="toggleStaffDisc()"><i data-ic="tag"></i><span>ส่วนลดพนักงาน</span><b id="staff-disc-amt">฿5</b></button></div>
           <div class="row" style="margin-top:12px">
             <button onclick="holdOrder()" style="flex:0 0 auto" title="พักบิล"><i data-ic="pause"></i>พักบิล</button>
             <button class="btn-primary btn-lg grow" id="btn-checkout" onclick="openPayNew()">ชำระเงิน</button>
