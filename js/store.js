@@ -4,7 +4,7 @@
  *  - Demo (localStorage) เมื่อยังไม่ตั้งค่า เพื่อทดลองใช้งาน
  * ทั้งสองแบบมี interface เดียวกัน
  */
-import { dayKey, pad2, r2, tempOf, customerKey, itemsText, parseOptions } from './core.js';
+import { dayKey, pad2, r2, tempOf, customerKey, itemsText, parseOptions, applyLoyalty } from './core.js';
 
 const FB_VER = '13.3.0';
 const FB = p => `https://www.gstatic.com/firebasejs/${FB_VER}/${p}.js`;
@@ -12,6 +12,7 @@ const FB = p => `https://www.gstatic.com/firebasejs/${FB_VER}/${p}.js`;
 export const DEFAULT_SETTINGS = {
   shopName: 'Dee Alert ดีอะเลิร์ท', address: '', phone: '', taxId: '',
   promptpayId: '', promptpayName: '', vatPercent: '0', servicePercent: '0', staffDiscount: '5', pickupOn: 'on', pickupPrep: '10',
+  loyaltyOn: 'on', loyaltyGoal: '10', loyaltyReward: 'ชาเขียวปั่น',
   receiptFooter: 'ขอบคุณค่ะ · Good ideas brew better days', paperWidth: '80',
   sweetLevels: 'ไม่หวาน,หวานน้อย,หวาน 50%,หวานปกติ,หวานมาก',
   toppings: 'เพิ่มช็อต:15, เพิ่มน้ำผึ้ง:10',
@@ -61,6 +62,15 @@ function normalizeOrder(id, o) {
   const paidAtMs = o.paidAtMs || (o.paidAt && o.paidAt.toMillis ? o.paidAt.toMillis() : 0);
   return { ...o, id, orderId: id, createdAtMs, paidAtMs, createdAt: fmtTs(createdAtMs), paidAt: fmtTs(paidAtMs), items: o.items || [] };
 }
+/** ตัดชื่อออกจากข้อมูลแต้มในบิล และบันทึกยอดก่อน/หลัง */
+const loyRecord = (loy, before, after) => { const { name, ...rest } = loy; return { ...rest, before, after }; };
+const PAID_ALREADY = 'บิลนี้ถูกชำระหรือยกเลิกไปแล้ว (จากเครื่องอื่น)';
+/** แก้ข้อมูลสมาชิกเอง: ปรับแก้วสะสม → ยอดสะสมทั้งหมดขยับตาม */
+function editMember(cur, { name, cups }) {
+  const m = { name: '', cups: 0, total: 0, redeemed: 0, ...(cur || {}) };
+  const n = cups == null ? m.cups : Math.max(0, Math.floor(Number(cups) || 0));
+  return { name: name == null ? m.name : String(name).trim().slice(0, 40), cups: n, total: Math.max(0, m.total + n - m.cups), redeemed: m.redeemed };
+}
 const sortDesc = arr => arr.sort((a, b) => b.createdAtMs - a.createdAtMs);
 
 export async function createStore(config) {
@@ -82,8 +92,21 @@ async function createFirebaseStore(cfg, accounts) {
     db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
   } catch (e) { db = fs.getFirestore(app); }
   const auth = au.getAuth(app);
-  const { doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, query, where, getDocs, getDoc } = fs;
+  const { doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, query, where, getDocs, getDoc, orderBy, limit } = fs;
   const snapData = s => s.data({ serverTimestamps: 'estimate' });
+  const memData = s => { const d = snapData(s); return { name: d.name || '', cups: Number(d.cups) || 0, total: Number(d.total) || 0, redeemed: Number(d.redeemed) || 0, updatedAtMs: d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0 }; };
+  const readMember = async (tx, phone) => { const ref = doc(db, 'members', phone), s = await tx.get(ref); const d = s.exists() ? s.data() : null; return { ref, cur: d && { name: d.name || '', cups: Number(d.cups) || 0, total: Number(d.total) || 0, redeemed: Number(d.redeemed) || 0 } }; };
+  const writeMember = (tx, mem, loy, op) => { const next = applyLoyalty(mem.cur, loy, op); tx.set(mem.ref, { ...next, updatedAt: serverTimestamp() }); return loyRecord(loy, mem.cur ? mem.cur.cups : 0, next.cups); };
+  /** ถ้ายังไม่ได้ Publish Rules ใหม่ (ไม่มีสิทธิ์ members) → ขายต่อได้ แต่บิลนี้ไม่สะสมแก้ว */
+  const withLoyaltyFallback = async (data, fn) => {
+    try { return await fn(data); } catch (e) {
+      if (!data.loyalty || data.loyalty.free || !/permission-denied/.test(e.code || '')) throw e;
+      const d = { ...data }; delete d.loyalty;
+      const r = await fn(d);
+      console.warn('loyalty skipped: publish firestore.rules'); window.dispatchEvent(new Event('loyalty-denied'));
+      return r;
+    }
+  };
 
   return {
     mode: 'firebase',
@@ -146,22 +169,47 @@ async function createFirebaseStore(cfg, accounts) {
     async createOrder(order) {
       const ref = doc(collection(db, 'orders'));
       const cref = doc(db, 'counters', order.dayKey);
-      const queue = await runTransaction(db, async tx => {
+      let loyalty = null;
+      const write = ord => runTransaction(db, async tx => {
         const c = await tx.get(cref);
+        const mem = ord.loyalty ? await readMember(tx, ord.loyalty.phone) : null;
         const n = (c.exists() ? Number(c.data().n) || 0 : 0) + 1;
+        const data = { ...ord, queue: n, createdAt: serverTimestamp() };
+        if (ord.status !== 'pending') data.paidAt = serverTimestamp();
+        loyalty = mem ? data.loyalty = writeMember(tx, mem, ord.loyalty, 'earn') : null;
         tx.set(cref, { n });
-        const data = { ...order, queue: n, createdAt: serverTimestamp() };
-        if (order.status !== 'pending') data.paidAt = serverTimestamp();
         tx.set(ref, data);
         return n;
       });
+      const queue = await withLoyaltyFallback(order, write);
+      order = { ...order }; delete order.loyalty; if (loyalty) order.loyalty = loyalty;
       return normalizeOrder(ref.id, { ...order, queue, createdAtMs: Date.now(), paidAtMs: order.status !== 'pending' ? Date.now() : 0 });
     },
-    async updateOrder(id, patch) {
-      const p = { ...patch };
-      if (p.status === 'paid') p.paidAt = serverTimestamp();
-      await updateDoc(doc(db, 'orders', id), p);
+    /** loyOp: 'earn' (patch.loyalty) ตอนรับชำระ · 'void' / 'restore' ตอนยกเลิก/กู้คืนบิลที่มีแต้ม → คืนค่า loyalty ที่บันทึก */
+    async updateOrder(id, patch, loyOp) {
+      const ref = doc(db, 'orders', id);
+      const stamp = p => { const d = { ...p }; if (d.status === 'paid') d.paidAt = serverTimestamp(); return d; };
+      if (!loyOp) { await updateDoc(ref, stamp(patch)); return null; }
+      let rec = null;
+      await withLoyaltyFallback(patch, pt => runTransaction(db, async tx => {
+        const o = await tx.get(ref), cur = o.exists() ? o.data() : null;
+        if (!cur || (loyOp === 'earn' && cur.status !== 'pending') || (loyOp === 'void' && cur.status === 'cancelled') || (loyOp === 'restore' && cur.status !== 'cancelled')) throw new Error(PAID_ALREADY);
+        const loy = loyOp === 'earn' ? pt.loyalty : cur.loyalty;
+        const mem = loy ? await readMember(tx, loy.phone) : null;
+        const data = stamp(pt);
+        rec = null;
+        if (mem) { rec = writeMember(tx, mem, loy, loyOp); if (loyOp === 'earn') data.loyalty = rec; }
+        tx.update(ref, data);
+      }));
+      return rec;
     },
+    async getMember(phone) { const s = await getDoc(doc(db, 'members', phone)); return s.exists() ? { phone, ...memData(s) } : null; },
+    async listMembers() { const qs = await getDocs(query(collection(db, 'members'), orderBy('updatedAt', 'desc'), limit(500))); return qs.docs.map(d => ({ phone: d.id, ...memData(d) })); },
+    saveMember: (phone, p) => runTransaction(db, async tx => {
+      const r = await readMember(tx, phone);
+      tx.set(r.ref, { ...editMember(r.cur, p), updatedAt: serverTimestamp() });
+    }),
+    deleteMember: phone => deleteDoc(doc(db, 'members', phone)),
     onOrdersLive(day, cb, role) {
       const A = new Map(), B = new Map();
       if (role === 'staff') {
@@ -210,6 +258,12 @@ function createDemoStore() {
   const watch = (fn) => { subs.add(fn); fn(); return () => subs.delete(fn); };
   const clone = x => JSON.parse(JSON.stringify(x));
   const later = v => new Promise(r => setTimeout(() => r(v), 80));
+  const demoLoy = (loy, op) => {
+    db.members = db.members || {};
+    const cur = db.members[loy.phone], next = applyLoyalty(cur, loy, op);
+    db.members[loy.phone] = { ...next, updatedAtMs: Date.now() };
+    return loyRecord(loy, cur ? cur.cups : 0, next.cups);
+  };
 
   const store = {
     mode: 'demo',
@@ -244,10 +298,23 @@ function createDemoStore() {
       const n = (db.counters[order.dayKey] || 0) + 1; db.counters[order.dayKey] = n;
       const id = 'O' + Date.now() + Math.random().toString(36).slice(2, 6);
       const now = order.createdAtMs || Date.now();
+      if (order.loyalty) order = { ...order, loyalty: demoLoy(order.loyalty, 'earn') };
       db.orders[id] = { ...order, queue: n, createdAtMs: now, paidAtMs: order.status !== 'pending' ? now : 0 };
       save(); return later(normalizeOrder(id, db.orders[id]));
     },
-    async updateOrder(id, patch) { const p = { ...patch }; if (p.status === 'paid') p.paidAtMs = Date.now(); Object.assign(db.orders[id], p); save(); },
+    async updateOrder(id, patch, loyOp) {
+      const p = { ...patch }, cur = db.orders[id]; let rec = null;
+      if (loyOp) {
+        if ((loyOp === 'earn' && cur.status !== 'pending') || (loyOp === 'void' && cur.status === 'cancelled') || (loyOp === 'restore' && cur.status !== 'cancelled')) throw new Error(PAID_ALREADY);
+        const loy = loyOp === 'earn' ? p.loyalty : cur.loyalty;
+        if (loy) { rec = demoLoy(loy, loyOp); if (loyOp === 'earn') p.loyalty = rec; }
+      }
+      if (p.status === 'paid') p.paidAtMs = Date.now(); Object.assign(cur, p); save(); return rec;
+    },
+    async getMember(phone) { const m = (db.members || {})[phone]; return later(m ? { phone, ...clone(m) } : null); },
+    async listMembers() { return later(Object.entries(db.members || {}).map(([phone, m]) => ({ phone, ...clone(m) })).sort((a, b) => b.updatedAtMs - a.updatedAtMs)); },
+    async saveMember(phone, p) { db.members = db.members || {}; db.members[phone] = { ...editMember(db.members[phone], p), updatedAtMs: Date.now() }; save(); },
+    async deleteMember(phone) { if (db.members) delete db.members[phone]; save(); },
     onOrdersLive: (day, cb, role) => watch(() => cb(sortDesc(Object.entries(db.orders).filter(([, o]) => role === 'staff' ? o.dayKey === dayKey() : (o.dayKey === day || o.status === 'pending')).map(([id, o]) => normalizeOrder(id, clone(o)))))),
     onOrder: (id, cb) => watch(() => cb(db.orders[id] ? normalizeOrder(id, clone(db.orders[id])) : null)),
     async getOrdersRange(from, to) { return later(sortDesc(Object.entries(db.orders).filter(([, o]) => o.dayKey >= from && o.dayKey <= to).map(([id, o]) => normalizeOrder(id, clone(o))))); },

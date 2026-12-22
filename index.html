@@ -51,7 +51,7 @@
     <section class="page" id="page-pos">
       <div class="pos-menu">
         <div class="ch-banner hidden" id="ch-banner"></div>
-        <div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div>
+        <div class="pos-top"><div class="searchbox"><i data-ic="search"></i><input id="pos-search" placeholder="ค้นหาเมนู" oninput="renderPosGrid()"></div><button id="member-btn" onclick="openMembers()"><i data-ic="gift"></i>เช็กแก้วสะสม</button></div>
         <div class="cats" id="pos-cats"></div>
         <div id="pos-grid" class="menu-area"></div>
       </div>
@@ -64,8 +64,9 @@
         <div class="ch-switch" id="ch-switch"></div>
         <div class="cart-meta">
           <input id="pos-table" placeholder="โต๊ะ / ชื่อเรียก">
-          <input id="pos-customer" placeholder="เบอร์ลูกค้า (สะสมสถิติ)" inputmode="tel">
+          <input id="pos-customer" placeholder="เบอร์สมาชิก (สะสมแก้ว)" inputmode="tel" oninput="onPosPhone()">
         </div>
+        <div id="pos-member" class="pos-member hidden"></div>
         <div class="cart-list" id="pos-cart"></div>
         <div class="cart-foot">
           <div class="sumrow"><span>รวม <span class="muted small" id="pos-n"></span></span><span id="pos-sub" class="num">0.00</span></div>

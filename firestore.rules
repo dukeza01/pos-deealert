@@ -44,6 +44,27 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // สมาชิกสะสมแก้ว (id = เบอร์โทร) — ลูกค้าอ่านไม่ได้ เพื่อไม่ให้ใครเอาเบอร์คนอื่นมาเช็ก
+    match /members/{phone} {
+      allow get: if isStaff();
+      allow list, delete: if isOwner();
+      // เจ้าของปรับแก้วได้อิสระ · ลูกน้อง: แก้วสะสมเพิ่มได้ไม่เกินยอดซื้อที่เพิ่ม และลดยอดรวมไม่ได้
+      allow create: if isOwner() || (isStaff() && validMember(phone)
+        && request.resource.data.cups <= request.resource.data.total);
+      allow update: if isOwner() || (isStaff() && validMember(phone)
+        && request.resource.data.total >= resource.data.total
+        && request.resource.data.redeemed >= resource.data.redeemed
+        && request.resource.data.cups - resource.data.cups <= request.resource.data.total - resource.data.total);
+    }
+    function validMember(phone) {
+      let d = request.resource.data;
+      return phone.matches('^0[0-9]{8,9}$')
+        && d.keys().hasOnly(['name', 'cups', 'total', 'redeemed', 'updatedAt'])
+        && d.name is string && d.name.size() <= 40
+        && d.cups is int && d.total is int && d.total >= 0 && d.redeemed is int && d.redeemed >= 0
+        && d.updatedAt == request.time;
+    }
+
     match /orders/{id} {
       allow get: if true;               // อ่านทีละออเดอร์ (id สุ่ม เดาไม่ได้) — ให้ลูกค้าดูสถานะ
       // เจ้าของดูได้ทั้งหมด · ลูกน้องดูได้เฉพาะออเดอร์ไม่เกิน 36 ชั่วโมง

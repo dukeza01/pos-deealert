@@ -154,6 +154,30 @@ export function customerKey(s) {
   return 'name:' + raw.toLowerCase().replace(/\s+/g, ' ');
 }
 
+/* ---------------- สะสมแก้ว (ซื้อครบ N แก้ว แถม 1) ----------------
+ * members/{เบอร์} = { name, cups: แก้วที่สะสมอยู่รอบนี้, total: แก้วสะสมทั้งหมด, redeemed: จำนวนแก้วแถมที่รับไป }
+ * order.loyalty   = { phone, earned, free, used, goal, reward, before, after }
+ */
+export const loyaltyCfg = (s = {}) => ({ on: s.loyaltyOn !== 'off', goal: Math.max(1, Math.floor(Number(s.loyaltyGoal)) || 10), reward: String(s.loyaltyReward || '').trim() || 'ชาเขียวปั่น' });
+/** เบอร์สมาชิก (ตัวเลขล้วน 0xxxxxxxxx) หรือ '' ถ้าไม่ใช่เบอร์โทร */
+export function memberPhone(s) {
+  const k = customerKey(s);
+  const p = k.startsWith('tel:') ? k.slice(4) : '';
+  return /^0\d{8,9}$/.test(p) ? p : '';
+}
+/** เมนูนี้นับแก้วไหม (ตั้งรายเมนูได้ ถ้าไม่ตั้ง = นับทุกอย่างยกเว้นขนม/อาหาร) */
+export const countsCup = m => !m ? false : m.loyalty === true || m.loyalty === false ? m.loyalty : !/เบเกอรี่|ขนม|อาหาร|bakery|food|cake|snack/i.test(m.category || '');
+export const earnedCups = (lines, menuMap = {}) => (lines || []).reduce((a, l) => a + (!l.free && countsCup(menuMap[l.itemId] || l) ? Number(l.qty) || 0 : 0), 0);
+export const freeLine = (reward, qty) => ({ itemId: 'reward', name: reward, category: 'แก้วแถม', option: '', temp: tempOf(reward), addons: [], choices: [], sweet: '', note: '', qty, unitPrice: 0, lineTotal: 0, free: true });
+/** op: earn = ชำระเงิน, void = ยกเลิกบิล (คืนแต้ม), restore = กู้คืนบิล → ข้อมูลสมาชิกใหม่ */
+export function applyLoyalty(member, loy, op = 'earn') {
+  const m = { name: '', cups: 0, total: 0, redeemed: 0, ...(member || {}) };
+  const sign = op === 'void' ? -1 : 1;
+  const cups = m.cups + sign * (loy.earned - loy.used);
+  if (op === 'earn' && loy.used && cups < 0) throw new Error('แก้วสะสมไม่พอแลกแก้วแถม (อาจแลกไปแล้วจากเครื่องอื่น)');
+  return { name: m.name || String(loy.name || '').slice(0, 40), cups, total: Math.max(0, m.total + sign * loy.earned), redeemed: Math.max(0, m.redeemed + sign * loy.free) };
+}
+
 /* ---------------- EMVCo / PromptPay ---------------- */
 
 export function crc16(str) {
